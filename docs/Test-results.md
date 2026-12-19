@@ -42,3 +42,7 @@ tests/test_study.py::test_session_credentials PASSED                     [100%]
 
 ============================== 28 passed in 1.76s ==============================
 ```
+
+## Page coverage regression
+
+Run tests/coverage_flow.py with PyMuPDF and Playwright against the web bundle on localhost:8198. On Chromium at 390 px width the three home cards opened their matching workflows. A generated PDF returned 24/24 readable pages, including page 18 through English OCR. Checks covered content from pages 1, 12, 18 and 24, all 24 revision references, persisted incorrect answers and successful retry. The companion tests/web_flow.py passed with the static server returning 501 on Gemini POST calls, exercising the PDF-only fallback.

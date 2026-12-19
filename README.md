@@ -32,9 +32,9 @@ The web edition runs on the student's device. Deploy the repository root with th
 1. Run `npm ci --prefix web` followed by `npm run build --prefix web` using Node 24.
 2. Run `python -m http.server 8198 --directory web/dist` and open http://localhost:8198 in a recent Chromium browser.
 3. Upload text PDFs. Click a citation to inspect the original page. Open Revision to export excerpts, Quiz to record a score, Flashcards to practise recall and Progress to retry a weak topic.
-4. Choose AI settings and Enable Gemini. Set GEMINI_API_KEY as a sensitive production variable on Vercel and redeploy after changes. Only selected text and questions go to the same-origin API and Google. The server checks citation indices and numbers. This cannot guarantee semantic accuracy. Per-instance throttling is best effort. Configure provider quotas to cap usage. Static local testing alone does not serve the API.
+4. Gemini is enabled by default for questions and revision. Choose PDF only in Settings to opt out before asking anything. Set GEMINI_API_KEY as a sensitive production variable on Vercel and redeploy after changes. Only selected text and questions go to the same-origin API and Google. The server checks citation indices and numbers. This cannot guarantee semantic accuracy. Per-instance throttling is best effort. Configure provider quotas to cap usage. Static local testing alone does not serve the API.
 
-PDF.js reads up to five PDFs (12 MB each, 24 MB total, 250 pages per file). Document bytes stay in memory. Local search matches terms in sentences. SQLite via sql.js calculates topic statistics from up to 100 quiz attempts saved in local storage per set of file contents. Reopen the same PDFs in the same browser profile. Clearing site data removes history. There is no account or cross-device sync. Avoid shared profiles and confidential material.
+PDF.js reads up to five PDFs (32 MB each, 64 MB total, 600 pages and 3 million extracted characters per file). Document bytes stay in memory. Local search matches terms in sentences. SQLite via sql.js calculates topic statistics from up to 100 quiz attempts saved in local storage per set of file contents. Reopen the same PDFs in the same browser profile. Clearing site data removes history. There is no account or cross-device sync. Avoid shared profiles and confidential material.
 
 The Python edition uses PyMuPDF, FAISS and Streamlit separately. Set STUDYMATE_HOSTED=1 for its hosted-mode isolation test. The browser edition does not run these Python libraries. The original project report and diagram describe the Python edition.
 
@@ -47,3 +47,12 @@ Run `python -m pip install pytest` and `python -m pytest -q`. The browser test r
 [Project report](docs/StudyMate-Report.pdf) · [30-day checklist](docs/Roadmap.md) · [Test results](docs/Test-results.md) · [36-second walkthrough](docs/StudyMate-Demo.mp4)
 
 ![StudyMate architecture](docs/Architecture.png)
+
+
+## Page coverage and practice
+
+Open the page counter to inspect each page, its extraction method and its text. Tesseract runs on the device for pages with very little text. Use Scan settings before selection to force OCR for image-heavy PDFs with headers. Clear printed English works best. Tables, handwriting, formulas and poor scans can lose information.
+
+Search covers every readable page. Type a page number such as "page 24" to focus on it. Revision keeps a highlight per readable page. AI requests use up to 16 excerpts at a time. Use Explain this section for a specific group. Downloads include all matching excerpts, including pages beyond the first visible group.
+
+Start with any home card and select a PDF. After a quiz, reopen the same files in the same browser profile to review missed terms and retry them. Older attempts without question references contribute only to topic totals.

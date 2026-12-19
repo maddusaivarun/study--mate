@@ -420,3 +420,85 @@ progress {
     padding: 9px;
   }
 }
+button.tile {
+  display: block;
+  text-align: left;
+  white-space: normal;
+  min-width: 0;
+  transition:
+    transform 0.18s,
+    box-shadow 0.18s;
+}
+button.tile:hover {
+  transform: translateY(-3px);
+  box-shadow: 0 10px 30px #163a3015;
+}
+button.tile span {
+  color: #126650;
+  display: block;
+  margin-top: 12px;
+  font-size: 13px;
+}
+button.tile p {
+  font-weight: 400;
+}
+#notice {
+  margin: 16px 0 10px;
+  line-height: 1.45;
+}
+#inspect {
+  background: #e3eee2;
+  border: 0;
+  margin-bottom: 8px;
+  color: #155640;
+  font-size: 13px;
+}
+details {
+  font-size: 13px;
+  color: #426355;
+}
+summary {
+  cursor: pointer;
+}
+.pagegrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(120px, 1fr));
+  gap: 8px;
+}
+#results .card {
+  margin: 12px 0;
+}
+#results .card p {
+  white-space: pre-line;
+}
+.misses {
+  margin: 20px 0;
+}
+.misses button {
+  margin: 10px 0;
+}
+@media (max-width: 520px) {
+  #settings {
+    font-size: 11px;
+    padding: 8px;
+  }
+  .brand {
+    font-size: 17px;
+  }
+  #hero {
+    padding: 18px;
+  }
+  .compact h1 {
+    font-size: 25px;
+  }
+}
+[hidden] {
+  display: none !important;
+}
+.switcher {
+  margin-top: 13px;
+}
+.switcher button {
+  font-size: 13px;
+  padding: 9px 12px;
+}

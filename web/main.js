@@ -1,3 +1,4 @@
+import { readPage, release } from "./reader.js";
 import * as pdf from "./pdf.min.mjs";
 import {
   createIcons,
@@ -65,7 +66,7 @@ const sql = window.initSqlJs().catch(() => null);
 let docs = [],
   rows = [],
   mode = 0,
-  gemini = false,
+  gemini = true,
   version = 0,
   busy = false,
   scope = "",
@@ -122,6 +123,9 @@ $("settings").onclick = () => {
   );
   function setMode(active) {
     gemini = active;
+    try {
+      localStorage.setItem("study:gemini", String(active));
+    } catch {}
     version++;
     notes = {};
     $("dialog").close();
@@ -133,6 +137,7 @@ $("settings").onclick = () => {
       render(mode);
       $("q").value = q;
     }
+    if (!rows.length || mode >= 2) render(mode);
     msg(
       active
         ? "Gemini enabled for this tab. Selected passages will be sent to Google."
@@ -152,11 +157,13 @@ async function add(files) {
   if (busy || !files.length) return;
   if (
     files.length + docs.length > 5 ||
-    files.some((f) => f.size > 12582912) ||
-    [...docs, ...files].reduce((a, b) => a + b.size, 0) > 25165824
+    files.some((f) => f.size > 33554432) ||
+    [...docs, ...files].reduce((a, b) => a + b.size, 0) > 67108864
   )
-    return msg("Choose at most five PDFs, up to 12 MB each and 24 MB total.");
+    return msg("Choose at most five PDFs, up to 32 MB each and 64 MB total.");
   busy = true;
+  version++;
+  const destination = mode;
   let skipped = 0,
     pending = [];
   try {
@@ -177,49 +184,60 @@ async function add(files) {
         standardFontDataUrl: "/standard_fonts/",
         wasmUrl: "/wasm/",
       }).promise;
-      if (doc.numPages > 250) {
+      if (doc.numPages > 600) {
         await doc.loadingTask.destroy();
-        throw Error("Split documents over 250 pages into chapters.");
+        throw Error("Split documents over 600 pages into chapters.");
       }
-      const entry = { name: file.name, size: file.size, hash, doc, rows: [] };
+      const entry = {
+        name: file.name,
+        size: file.size,
+        hash,
+        doc,
+        rows: [],
+        pages: [],
+      };
       pending.push(entry);
       let chars = 0;
       for (let n = 1; n <= doc.numPages; n++) {
-        const page = await doc.getPage(n),
-          content = await page.getTextContent();
-        const text = content.items
-          .map((x) => x.str)
-          .join(" ")
-          .replace(/\s+/g, " ")
-          .trim();
+        const label = file.name + " · Page " + n + " of " + doc.numPages;
+        msg("Reading " + label);
+        const { text, source } = await readPage(
+          doc,
+          n,
+          () => msg("Recognizing text · " + label),
+          $("forceScan").checked,
+        );
+        entry.pages.push({ n, source, read: !!text });
         chars += text.length;
-        if (chars > 800000)
+        if (chars > 3000000)
           throw Error("This document is too long. Split it into chapters.");
         if (!text) {
           skipped++;
           continue;
         }
         for (const sentence of text.split(/(?<=[.!?。])\s+/u)) {
-          const parts = sentence.split(" ");
-          for (let start = 0; start < parts.length; start += 95) {
-            const text = parts.slice(start, start + 110).join(" ");
-            if (text.length > 4)
+          const parts = sentence.trim().split(/\s+/);
+          for (let start = 0; start < parts.length; start += 42) {
+            const text = parts.slice(start, start + 50).join(" ");
+            if (text.length)
               entry.rows.push({
                 file: file.name,
                 page: n,
                 text,
                 keys: new Set(terms(text)),
               });
-            if (start + 110 >= parts.length) break;
+            if (start + 50 >= parts.length) break;
           }
         }
-        page.cleanup();
       }
       if (!entry.rows.length)
-        throw Error("No readable text. Use OCR on scanned pages first.");
+        throw Error(
+          "No readable text found after OCR. Try a clearer English scan or a text PDF.",
+        );
     }
+    $("forceScan").checked = false;
     docs.push(...pending);
-    reset();
+    reset(destination);
     if (skipped) msg(skipped + " pages had no readable text and were skipped.");
   } catch (e) {
     for (const d of pending) d.doc.loadingTask.destroy();
@@ -231,10 +249,11 @@ async function add(files) {
           : "Unable to read this file. Choose an unlocked text PDF.",
     );
   } finally {
+    await release();
     busy = false;
   }
 }
-function reset() {
+function reset(destination = 0) {
   rows = docs.flatMap((d) => d.rows);
   scope = docs
     .map((d) => d.hash)
@@ -243,13 +262,22 @@ function reset() {
   quiz = deck = null;
   notes = {};
   session = [];
-  render(0);
+  render(destination);
 }
 function render(i) {
   version++;
   mode = i;
   refs = [];
   msg("");
+  $("settings").textContent = gemini
+    ? "Gemini on · Settings"
+    : "PDF only · Settings";
+  document.querySelector(".privacy").textContent = gemini
+    ? "Gemini enabled"
+    : "On this device";
+  $("notice").textContent = gemini
+    ? "Gemini is on. Asking or generating notes sends your question and selected text to Google via StudyMate. Choose PDF only in Settings to keep everything local."
+    : "PDF-only mode · All processing stays on this device.";
   document.querySelector("nav").innerHTML = nav
     .map(
       (n, j) =>
@@ -274,6 +302,54 @@ function render(i) {
         '"><i data-lucide="x"></i></button></div>',
     )
     .join("");
+  const pages = docs.flatMap((d) => d.pages);
+  const count = pages.filter((p) => p.read).length;
+  $("coverage").innerHTML = docs.length
+    ? '<button id="inspect">' +
+      count +
+      " / " +
+      pages.length +
+      " pages read · " +
+      pages.filter((p) => p.source === "OCR").length +
+      " OCR · View pages ↗</button>"
+    : "";
+  if (docs.length)
+    $("inspect").onclick = () => {
+      modal(
+        "<h2>Page coverage</h2><p>Check the text against each original page. OCR works best on clear, printed English.</p>" +
+          docs
+            .map(
+              (d) =>
+                "<h3>" +
+                esc(d.name) +
+                '</h3><div class="pagegrid">' +
+                d.pages
+                  .map(
+                    (p) =>
+                      '<button data-page="' +
+                      (refs.push({
+                        file: d.name,
+                        page: p.n,
+                        text:
+                          d.rows
+                            .filter((r) => r.page === p.n)
+                            .map((r) => r.text)
+                            .join(" ")
+                            .slice(0, 800) || p.source,
+                      }) -
+                        1) +
+                      '">Page ' +
+                      p.n +
+                      " · " +
+                      p.source +
+                      "</button>",
+                  )
+                  .join("") +
+                "</div>",
+            )
+            .join(""),
+      );
+    };
   $("hero").className = rows.length ? "compact" : "";
   $("over").textContent = rows.length
     ? docs.length +
@@ -285,7 +361,7 @@ function render(i) {
   $("intro").textContent = rows.length ? descriptions[i] : intro;
   if (!rows.length) {
     display(
-      '<div id="drop"><i data-lucide="file-up"></i><h2>Drop your study PDFs here</h2><small>Up to 5 text PDFs · 12 MB per file · 24 MB total · 250 pages each</small><button class="primary" id="browse">Choose PDFs</button></div><div class="grid">' +
+      '<div id="drop"><i data-lucide="file-up"></i><h2>Drop your study PDFs here</h2><small>Up to 5 PDFs · 32 MB per file · 64 MB total · 600 pages each</small><button class="primary" id="browse">Choose PDFs</button></div><div class="grid">' +
         [
           [
             "message-circle",
@@ -304,14 +380,16 @@ function render(i) {
           ],
         ]
           .map(
-            ([icon, t, p]) =>
-              '<div class="card tile"><i data-lucide="' +
+            ([icon, t, p], j) =>
+              '<button type="button" class="card tile" data-mode="' +
+              [0, 2, 4][j] +
+              '"><i data-lucide="' +
               icon +
               '"></i><h3>' +
               t +
               "</h3><p>" +
               p +
-              "</p></div>",
+              "</p><span>Open ↗</span></button>",
           )
           .join("") +
         "</div>",
@@ -327,7 +405,7 @@ function render(i) {
       $("drop").classList.remove("drag");
       add([...e.dataTransfer.files]);
     };
-    if (i) msg("Add a PDF to open " + titles[i].toLowerCase() + ".");
+    msg("Choose a PDF to open " + titles[i].toLowerCase() + ".");
     return;
   }
   if (i < 2) ask(i);
@@ -338,7 +416,11 @@ function render(i) {
 document.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
-  if (b.dataset.mode !== undefined && !busy) render(+b.dataset.mode);
+  if (b.dataset.mode !== undefined && !busy) {
+    render(+b.dataset.mode);
+    if (!rows.length) $("files").click();
+    else view.scrollIntoView({ block: "nearest" });
+  }
   if (b.dataset.remove !== undefined && !busy) {
     docs.splice(+b.dataset.remove, 1)[0].doc.loadingTask.destroy();
     reset();
@@ -375,12 +457,91 @@ document.addEventListener("click", async (e) => {
   }
 });
 function search(q) {
-  const keys = terms(q);
-  if (!keys.length) return [];
-  const seen = new Set();
-  return rows
-    .filter((r) => fit(r, keys) && !seen.has(r.text) && seen.add(r.text))
-    .slice(0, 8);
+  const page = q.match(/\b(?:pages?|pg)\.?\s*(\d+)(?:\s*[-–]\s*(\d+))?/i);
+  const raw = page ? q.replace(page[0], "") : q;
+  const keys = terms(raw).filter(
+    (w) =>
+      ![
+        "on",
+        "give",
+        "describe",
+        "detail",
+        "please",
+        "answer",
+        "using",
+        "material",
+        "according",
+        "note",
+        "recorded",
+        "did",
+        "from",
+        "many",
+        "there",
+        "summarise",
+        "summary",
+        "list",
+        "tell",
+        "briefly",
+        "simple",
+        "explanation",
+        "study",
+        "understand",
+        "write",
+        "show",
+        "explain",
+        "discuss",
+        "notes",
+      ].includes(w),
+  );
+  const limit = page
+    ? rows.filter((r) => r.page >= +page[1] && r.page <= +(page[2] || page[1]))
+    : rows;
+  if (!keys.length) return page ? limit : [];
+  const scores = new Map(
+    keys.map((k) => [
+      k,
+      Math.log(
+        2 + rows.length / (1 + limit.filter((r) => r.keys.has(k)).length),
+      ),
+    ]),
+  );
+  const rank = [];
+  for (let j = 0; j < limit.length; j++) {
+    const r = limit[j],
+      matches = keys.filter((k) => r.keys.has(k));
+    if (!matches.length) continue;
+    let hit = r,
+      complete = matches.length === keys.length;
+    const next = limit[j + 1];
+    if (
+      !complete &&
+      next &&
+      next.file === r.file &&
+      next.page === r.page &&
+      keys.every((k) => r.keys.has(k) || next.keys.has(k))
+    ) {
+      hit = { ...r, text: r.text + " " + next.text };
+      complete = true;
+    }
+    if (!complete && (!gemini || matches.length < Math.ceil(keys.length / 2)))
+      continue;
+    const score =
+      matches.reduce((sum, k) => sum + scores.get(k), 0) +
+      (complete ? 100 : 0) +
+      (/\b(is|means|refers to|follows|defined)\b/i.test(r.text) ? 0.2 : 0);
+    rank.push({ hit, score, complete });
+  }
+  rank.sort((a, b) => b.score - a.score);
+  const result = rank.map((x) => x.hit);
+  result.partial = rank.length > 0 && !rank[0].complete;
+  return result;
+}
+function spread(items, count) {
+  if (items.length <= count) return items;
+  return Array.from(
+    { length: count },
+    (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))],
+  );
 }
 function highlights() {
   const pages = new Map();
@@ -403,7 +564,10 @@ async function explain(q, hits) {
   const evidence = [];
   let remaining = 12000;
   for (const hit of hits) {
-    const excerpt = hit.text.slice(0, Math.min(1600, remaining));
+    const excerpt = hit.text.slice(
+      0,
+      Math.min(1600, remaining, Math.floor(12000 / hits.length)),
+    );
     if (!excerpt.trim()) break;
     evidence.push(excerpt);
     remaining -= excerpt.length;
@@ -435,10 +599,10 @@ function ask(i) {
           : "Ask a question about your PDFs") +
         '"><button class="primary">' +
         (i ? "Create notes" : "Find answer") +
-        '</button></form><p class="muted">Use terms from your PDF. Select a citation to open its original page.</p>',
+        '</button></form><p class="muted">Ask about a topic or type “page 12” or “page 10–15”. Open a citation to check the PDF.</p>',
     ) + '<div id="results"></div>',
   );
-  function show({ q, hits, answer }) {
+  function show({ q, hits, answer, sources = [], selection = 0 }) {
     $("q").value = q;
     $("results").innerHTML = hits.length
       ? "<h3>" +
@@ -447,11 +611,88 @@ function ask(i) {
         (answer
           ? card("<b>Gemini explanation</b><p>" + esc(answer) + "</p>")
           : "") +
-        hits.map(excerpt).join("") +
+        (answer ? sources.map(cite).join("") : "") +
+        '<p class="muted">' +
+        hits.length +
+        " passages across " +
+        new Set(hits.map((r) => r.file + "|" + r.page)).size +
+        " pages." +
+        (answer
+          ? " Gemini reviewed " + selection + " selected passages."
+          : "") +
+        '</p><div id="passages"></div><button id="more">Show more passages</button>' +
         '<br><button id="save">Download notes</button>'
       : card(
           "The uploaded material does not provide enough information. Try a specific term or add a relevant PDF.",
         );
+    if (gemini && hits.length > 16) {
+      const ranges = document.createElement("div");
+      ranges.className = "row switcher";
+      const selector = document.createElement("select");
+      selector.setAttribute("aria-label", "Passage range");
+      for (let j = 0; j < hits.length; j += 16) {
+        const first = hits[j],
+          last = hits[Math.min(hits.length - 1, j + 15)];
+        selector.add(
+          new Option(
+            "Passages " +
+              (j + 1) +
+              "–" +
+              Math.min(j + 16, hits.length) +
+              " · pp. " +
+              first.page +
+              "–" +
+              last.page,
+            j,
+          ),
+        );
+      }
+      const go = document.createElement("button");
+      go.textContent = "Explain this section";
+      const note = document.createElement("div");
+      ranges.append(selector, go);
+      $("passages").before(ranges, note);
+      go.onclick = async () => {
+        const start = Number(selector.value);
+        go.disabled = true;
+        selector.disabled = true;
+        note.textContent = "Checking the selected passages…";
+        try {
+          const [summary, used] = await explain(
+            "Summarize this section using only the supplied evidence.",
+            hits.slice(start, start + 16),
+          );
+          note.innerHTML = summary
+            ? card(
+                "<b>Section summary</b><p>" +
+                  esc(summary) +
+                  "</p>" +
+                  used.map(cite).join(""),
+              )
+            : "Insufficient evidence in this section.";
+        } catch {
+          note.textContent =
+            "Could not explain this section. Your extracted notes remain available below.";
+        } finally {
+          go.disabled = false;
+          selector.disabled = false;
+        }
+      };
+    }
+    if (hits.length) {
+      let offset = 0;
+      function more() {
+        const chunk = hits.slice(offset, offset + 40);
+        $("passages").insertAdjacentHTML(
+          "beforeend",
+          chunk.map(excerpt).join(""),
+        );
+        offset += chunk.length;
+        $("more").hidden = offset >= hits.length;
+      }
+      $("more").onclick = more;
+      more();
+    }
     if ($("save"))
       $("save").onclick = () => {
         const link = document.createElement("a");
@@ -477,27 +718,65 @@ function ask(i) {
     e.preventDefault();
     const q = $("q").value.trim(),
       v = ++version;
-    let hits = i && !q ? highlights() : search(q),
+    const overview =
+      (!q && i) ||
+      (/summari[sz]|overview|summary|revise/i.test(q) &&
+        !terms(q).filter(
+          (w) =>
+            ![
+              "entire",
+              "whole",
+              "document",
+              "summary",
+              "summarize",
+              "summarise",
+              "overview",
+              "revise",
+              "page",
+              "all",
+              "file",
+              "chapter",
+              "content",
+              "everything",
+              "pdf",
+            ].includes(w),
+        ).length);
+    let hits = overview ? highlights() : search(q),
       answer = "";
     msg("");
+    let sources = [],
+      selection = 0;
     if (gemini && hits.length) {
+      const candidates =
+        i || overview || /^page/i.test(q)
+          ? spread(hits, 16)
+          : [...hits.slice(0, 8), ...spread(hits.slice(8), 8)];
+      selection = candidates.length;
       msg("Checking evidence with Gemini…");
+      $("results").replaceChildren();
       try {
-        [answer, hits] = await explain(
+        const out = await explain(
           q || "Summarize the selected pages",
-          hits.slice(0, 16),
+          candidates,
         );
-        if (v === version) msg("");
+        if (v !== version) return;
+        answer = out[0];
+        sources = out[1];
+        if (!sources.length && !i && !overview && !/^pages?\s*\d+/i.test(q))
+          hits = [];
+        msg("");
       } catch (error) {
-        if (v === version)
-          msg(
-            error.message === "limit"
-              ? "Gemini request limit reached. Showing PDF excerpts. Try again later."
-              : "Gemini unavailable or evidence check failed. Showing original excerpts only.",
-          );
+        if (v !== version) return;
+        if (hits.partial) hits = [];
+        msg(
+          error.message === "limit"
+            ? "Gemini request limit reached. Try again later."
+            : "Gemini unavailable. Showing only exact PDF matches.",
+        );
       }
     }
-    if (v === version) show((notes[i] = { q, hits, answer }));
+    if (v === version)
+      show((notes[i] = { q, hits, answer, sources, selection }));
   };
 }
 function shuffle(a) {
@@ -512,8 +791,7 @@ function cards(topic) {
     seen = new Set(),
     keys = terms(topic);
   for (const r of rows) {
-    if (r.text.length > 380 || seen.has(r.text) || words(r.text).length < 5)
-      continue;
+    if (seen.has(r.text) || words(r.text).length < 3) continue;
     seen.add(r.text);
     const candidates = (r.text.match(/[\p{L}][\p{L}\p{N}-]*/gu) || []).filter(
       (w) =>
@@ -541,30 +819,46 @@ function cards(topic) {
       topic: (topic || candidates[0]).toLowerCase(),
     });
   }
-  shuffle(all);
-  const pool = [...new Set(all.map((c) => c.answer))];
-  return all
-    .filter((x) => !topic || (keys.length && fit(x.r, keys)))
-    .slice(0, 30)
-    .map((x) => {
-      const choices = pool.filter(
-        (a) => !x.r.text.toLowerCase().includes(a.toLowerCase()),
-      );
-      x.options = shuffle([x.answer, ...shuffle(choices).slice(0, 3)]);
-      return x;
-    });
+  all.sort((a, b) => a.r.page - b.r.page);
+  const pool = shuffle([...new Set(all.map((c) => c.answer))]).slice(0, 40);
+  const range = topic.match(/^pages?\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i);
+  const filtered = all.filter((x) =>
+    range
+      ? x.r.page >= +range[1] && x.r.page <= +(range[2] || range[1])
+      : !topic || (keys.length && fit(x.r, keys)),
+  );
+  const byPage = new Map();
+  for (const x of filtered) {
+    const id = x.r.file + "|" + x.r.page;
+    if (!byPage.has(id)) byPage.set(id, []);
+    byPage.get(id).push(x);
+  }
+  const groups = Array.from(byPage.values()).map(shuffle);
+  const first = groups.map((g) => g.pop());
+  return [...shuffle(first), ...shuffle(groups.flat())].map((x) => {
+    const choices = pool.filter(
+      (a) => !x.r.text.toLowerCase().includes(a.toLowerCase()),
+    );
+    x.options = shuffle([x.answer, ...shuffle(choices).slice(0, 3)]);
+    return x;
+  });
 }
 function practice(isQuiz) {
   display(
     card(
-      '<form id="make" class="row"><input id="filter" placeholder="All topics" aria-label="Topic filter" maxlength="70">' +
+      '<form id="make" class="row"><input id="filter" placeholder="All topics or page 12" aria-label="Topic filter" maxlength="70">' +
         (isQuiz
           ? '<select aria-label="Question format" id="kind"><option>Mixed</option><option>Multiple choice</option><option>Short answer</option></select><select id="count" aria-label="Question count"><option value="3">3 questions</option><option value="5">5 questions</option><option value="10">10 questions</option></select>'
           : "") +
         '<button class="primary">' +
         (isQuiz ? "Start quiz" : "Build deck") +
         "</button></form>",
-    ) + '<div id="activity"></div>',
+    ) +
+      '<div class="row switcher"><button data-mode="' +
+      (isQuiz ? 3 : 2) +
+      '">' +
+      (isQuiz ? "Study with flashcards" : "Take a quiz") +
+      '</button><button data-mode="4">Review mistakes</button></div><div id="activity"></div>',
   );
   $("make").onsubmit = (e) => {
     e.preventDefault();
@@ -658,7 +952,14 @@ function practice(isQuiz) {
           const form = new FormData(e.target);
           const grades = batch.map((x, i) => {
             x.value = form.get("q" + i).trim();
-            return [x.topic, x.value.toLowerCase() === x.answer.toLowerCase()];
+            const file = docs.find((d) => d.name === x.r.file);
+            return [
+              x.topic,
+              x.value.toLowerCase() === x.answer.toLowerCase(),
+              file.hash,
+              file.rows.indexOf(x.r),
+              x.answer,
+            ];
           });
           if (batch.some((x) => !x.value))
             return msg("Complete every question.");
@@ -752,6 +1053,14 @@ async function progress(v) {
         '<h3>No attempts yet</h3><p>Complete a quiz to see your topic breakdown.</p><button data-mode="2">Open quiz</button>',
       ),
     );
+  const mistakes = new Map();
+  for (const [topic, correct, hash, index, answer] of data) {
+    const r = docs.find((d) => d.hash === hash)?.rows[index];
+    if (!r || typeof answer !== "string" || !r.text.includes(answer)) continue;
+    const id = hash + ":" + index + ":" + answer;
+    if (correct) mistakes.delete(id);
+    else mistakes.set(id, { r, topic, answer });
+  }
   const SQL = await sql;
   if (version !== v) return;
   let stats = [];
@@ -789,7 +1098,25 @@ async function progress(v) {
           card("<small>" + l + '</small><div class="big">' + t + "</div>"),
         )
         .join("") +
-      "</div><h3>Topic performance</h3>" +
+      "</div>" +
+      (mistakes.size
+        ? '<section class="misses"><h3>Review mistakes</h3>' +
+          Array.from(mistakes.values())
+            .reverse()
+            .map((x) =>
+              card(
+                "<b>Correct term · " +
+                  esc(x.answer) +
+                  "</b><p>" +
+                  esc(x.r.text) +
+                  "</p>" +
+                  cite(x.r),
+              ),
+            )
+            .join("") +
+          '<button id="retry">Retry missed questions</button></section>'
+        : "") +
+      "<h3>Topic performance</h3>" +
       stats
         .map(([topic, c, n], i) =>
           card(
@@ -812,6 +1139,20 @@ async function progress(v) {
         .join("") +
       '<p class="muted">Last 100 quiz attempts for these files in this browser. Clearing site data removes your scores.</p>',
   );
+  if ($("retry"))
+    $("retry").onclick = () => {
+      quiz = {
+        batch: Array.from(mistakes.values())
+          .reverse()
+          .slice(0, 10)
+          .map((x) => ({
+            ...x,
+            prompt: x.r.text.replaceAll(x.answer, "____"),
+            mc: false,
+          })),
+      };
+      render(2);
+    };
   view.querySelectorAll("[data-review]").forEach(
     (b) =>
       (b.onclick = () => {
@@ -821,4 +1162,7 @@ async function progress(v) {
       }),
   );
 }
+try {
+  gemini = localStorage.getItem("study:gemini") !== "false";
+} catch {}
 render(0);

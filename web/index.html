@@ -53,6 +53,16 @@
           multiple
           accept="application/pdf,.pdf"
         />
+        <p class="muted" id="notice"></p>
+        <div id="coverage"></div>
+        <details>
+          <summary>Scan settings</summary>
+          <label
+            ><input id="forceScan" type="checkbox" /> Run English OCR on every
+            page of the next PDF, including pages with existing text. Slower on
+            large files.</label
+          >
+        </details>
         <div id="status" role="status"></div>
         <section id="view"></section>
       </article>
