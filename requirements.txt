@@ -1,0 +1,8 @@
+streamlit==1.68.0
+PyMuPDF==1.26.6
+faiss-cpu==1.16.1
+numpy==2.3.5
+scikit-learn==1.8.0
+python-dotenv==1.2.2
+requests==2.34.2
+pydantic==2.13.4
