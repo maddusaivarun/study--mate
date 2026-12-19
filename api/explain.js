@@ -84,7 +84,7 @@ async function nemotron(question, evidence, summary, backup) {
           passages: evidence.map((text) => ({ text })),
           truncate: "END",
         },
-        3000,
+        backup ? 3000 : 12000,
       );
       if (
         Array.isArray(rankings) &&
@@ -127,7 +127,7 @@ async function nemotron(question, evidence, summary, backup) {
         },
       ],
     },
-    backup ? 11500 : 19500,
+    backup ? 11500 : 30000,
   );
   const content = data.choices[0].message.content
     .trim()
