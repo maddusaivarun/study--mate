@@ -57,9 +57,9 @@ async function nemotron(question, evidence, summary, backup) {
   if (!summary && order.length > 1) {
     try {
       const { rankings } = await nvidia(
-        "https://ai.api.nvidia.com/v1/retrieval/nvidia/llama-3_2-nv-rerankqa-1b-v2/reranking",
+        "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking",
         {
-          model: "nvidia/llama-3.2-nv-rerankqa-1b-v2",
+          model: "nvidia/nemotron-3.5-rerank-1b",
           query: { text: question },
           passages: evidence.map((text) => ({ text })),
           truncate: "END",
@@ -88,7 +88,7 @@ async function nemotron(question, evidence, summary, backup) {
   const data = await nvidia(
     "https://integrate.api.nvidia.com/v1/chat/completions",
     {
-      model: "nvidia/nemotron-3-nano-30b-a3b",
+      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       temperature: 0.1,
       max_tokens: 1400,
       stream: false,
