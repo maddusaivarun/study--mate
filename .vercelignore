@@ -1,6 +1,7 @@
 *.py
 requirements.txt
-tests/
+tests/*
+!tests/nvidia-live.cjs
 samples/
 docs/
 .streamlit/
