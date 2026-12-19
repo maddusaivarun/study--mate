@@ -45,6 +45,11 @@ async function request(
 test.beforeEach(() => {
   process.env.GEMINI_API_KEY = "test-google";
   process.env.NVIDIA_API_KEY = "test-nv";
+  process.env.VERCEL_ENV = "preview";
+  process.env.NVIDIA_INTERNAL_EVALUATION = "true";
+  delete process.env.NVIDIA_PRODUCTION_AUTHORIZED;
+  delete process.env.NVIDIA_CHAT_URL;
+  delete process.env.NVIDIA_RERANK_URL;
 });
 test("status never discloses tokens and wrong origin is rejected", async () => {
   assert.deepEqual((await request("auto", false, "GET")).body, {
@@ -114,4 +119,19 @@ test("automatic fallback and provider isolation", async () => {
   assert.equal((await request("nvidia")).code, 503);
   assert.equal((await request()).body.provider, "Gemini");
   assert.equal(calls.length, 4);
+});
+
+test("production ignores evaluation credentials and requires a licensed URL", async () => {
+  process.env.VERCEL_ENV = "production";
+  assert.equal((await request("nvidia")).code, 503);
+  process.env.NVIDIA_PRODUCTION_AUTHORIZED = "true";
+  assert.equal((await request("nvidia")).code, 503);
+  process.env.NVIDIA_CHAT_URL = "https://approved.example/v1/chat/completions";
+  const calls = [];
+  global.fetch = async (url) => {
+    calls.push(url);
+    return nv("1 item", [0]);
+  };
+  assert.equal((await request()).code, 200);
+  assert.deepEqual(calls, [process.env.NVIDIA_CHAT_URL]);
 });

@@ -121,14 +121,14 @@ $("dialog").onclose = () => {
 };
 $("settings").onclick = () => {
   modal(
-    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser.</p><p id="availability">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv">NVIDIA only</button><button id="enable">Gemini only</button><button id="off">Use PDF only</button></div>',
+    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv">NVIDIA only</button><button id="enable">Gemini only</button><button id="off">Use PDF only</button></div>',
   );
   const status = $("availability");
   fetch("/api/explain")
     .then((r) => r.json())
     .then((x) => {
       status.textContent =
-        "Server keys · NVIDIA " +
+        "AI services · NVIDIA " +
         (x.nvidia ? "configured" : "missing") +
         " · Gemini " +
         (x.gemini ? "configured" : "missing");
@@ -881,10 +881,7 @@ function ask(i) {
       try {
         const out = await explain(
           previous
-            ? "Prior topic: " +
-                previous.q.slice(0, 110) +
-                "\nFollow-up: " +
-                q
+            ? "Prior topic: " + previous.q.slice(0, 110) + "\nFollow-up: " + q
             : /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
               ? "Summarize the selected pages. Include key facts from each supplied passage."
               : q,
@@ -906,7 +903,7 @@ function ask(i) {
           error.message === "limit"
             ? "AI request limit reached. Try again later."
             : error.message === "missing"
-              ? "Selected provider has no server key. Choose Automatic in Settings."
+              ? "Selected provider is not configured. Choose Automatic in Settings."
               : "AI unavailable. Only exact PDF matches can be shown.",
         );
       }

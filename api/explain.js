@@ -38,8 +38,23 @@ function validate(result, evidence, provider) {
 
   return { ids, answer: ids.length ? result.answer.trim() : "", provider };
 }
+function nvidiaReady() {
+  if (!process.env.NVIDIA_API_KEY) return false;
+  if (
+    process.env.VERCEL_ENV === "production" ||
+    (!process.env.VERCEL_ENV && process.env.NODE_ENV === "production")
+  )
+    return (
+      process.env.NVIDIA_PRODUCTION_AUTHORIZED === "true" &&
+      /^https:\/\//.test(process.env.NVIDIA_CHAT_URL || "")
+    );
+  return process.env.NVIDIA_INTERNAL_EVALUATION === "true";
+}
 async function nvidia(url, body, ms) {
+  if (new URL(url).protocol !== "https:") throw Error("endpoint");
+
   const response = await fetch(url, {
+    redirect: "error",
     method: "POST",
     headers: {
       "Content-Type": "application/json",
@@ -54,10 +69,15 @@ async function nvidia(url, body, ms) {
 async function nemotron(question, evidence, summary, backup) {
   let order = evidence.map((_, i) => i),
     reranked = false;
-  if (!summary && order.length > 1) {
+  if (
+    !summary &&
+    order.length > 1 &&
+    (process.env.NVIDIA_RERANK_URL || !process.env.NVIDIA_CHAT_URL)
+  ) {
     try {
       const { rankings } = await nvidia(
-        "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking",
+        process.env.NVIDIA_RERANK_URL ||
+          "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking",
         {
           model: "nvidia/nemotron-3.5-rerank-1b",
           query: { text: question },
@@ -86,7 +106,8 @@ async function nemotron(question, evidence, summary, backup) {
   }
   const passages = order.map((i) => evidence[i]);
   const data = await nvidia(
-    "https://integrate.api.nvidia.com/v1/chat/completions",
+    process.env.NVIDIA_CHAT_URL ||
+      "https://integrate.api.nvidia.com/v1/chat/completions",
     {
       model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       temperature: 0.1,
@@ -119,12 +140,10 @@ module.exports = async function handler(req, res) {
   res.setHeader("Cache-Control", "private, no-store");
   const fail = (status, error) => res.status(status).json({ error });
   if (req.method === "GET")
-    return res
-      .status(200)
-      .json({
-        nvidia: !!process.env.NVIDIA_API_KEY,
-        gemini: !!process.env.GEMINI_API_KEY,
-      });
+    return res.status(200).json({
+      nvidia: nvidiaReady(),
+      gemini: !!process.env.GEMINI_API_KEY,
+    });
   if (req.method !== "POST") return fail(405, "method");
   if (
     !req.headers.host ||
@@ -154,7 +173,7 @@ module.exports = async function handler(req, res) {
   )
     return fail(400, "input");
   const token = provider !== "nvidia" && process.env.GEMINI_API_KEY;
-  const useNvidia = provider !== "gemini" && !!process.env.NVIDIA_API_KEY;
+  const useNvidia = provider !== "gemini" && nvidiaReady();
   if (!token && !useNvidia) return fail(503, "configuration");
   if (
     limited("ip:" + req.headers["x-forwarded-for"]?.split(",")[0], 8) ||
