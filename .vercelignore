@@ -1,0 +1,8 @@
+*.py
+requirements.txt
+tests/
+samples/
+docs/
+.streamlit/
+*.bat
+.env*

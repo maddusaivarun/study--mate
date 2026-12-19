@@ -141,3 +141,19 @@ def test_grounding(monkeypatch, answer, ok):
     )
     simple, hits = generate("stack", rows, "Ask")
     assert bool(simple) == ok and hits == rows[:1]
+
+
+def test_isolated_pdf_reader():
+    from study import isolated_extract
+
+    assert isolated_extract("DS.pdf", raw) == (rows, [])
+    with pytest.raises(ValueError):
+        isolated_extract("invalid.pdf", b"not a pdf")
+
+
+def test_session_credentials(monkeypatch):
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+    post = Mock(return_value=response({"ids": [0], "simple": ""}))
+    monkeypatch.setattr("requests.post", post)
+    generate("stack", rows, "Ask", api_key="session-test")
+    assert post.call_args.kwargs["headers"]["x-goog-api-key"] == "session-test"

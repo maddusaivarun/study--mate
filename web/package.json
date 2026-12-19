@@ -1,0 +1,11 @@
+{
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "lucide": "1.94.0",
+    "pdfjs-dist": "6.5.438",
+    "sql.js": "1.17.0"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  }
+}

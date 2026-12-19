@@ -7,21 +7,22 @@ import requests
 import streamlit as st
 from dotenv import load_dotenv
 
-from study import Index, cards, extract, generate, highlights, record, scope_for
+from study import (
+    Index,
+    cards,
+    extract,
+    generate,
+    highlights,
+    isolated_extract,
+    record,
+    scope_for,
+)
+from workspace_ui import heading, hero, restore
 
 load_dotenv()
 st.set_page_config(page_title="AI StudyMate", page_icon="📚", layout="wide")
-st.html("""<style>
-.stMainBlockContainer{max-width:1080px;padding-top:3.8rem}
-[data-testid=stHeader]{background:transparent}
-[data-testid=stSidebar]{border-right:1px solid #d5dfd9}
-[data-testid=stVerticalBlockBorderWrapper]{background:white;border-radius:18px}
-.banner{color:#f9fff9;padding:29px 34px;border-radius:22px;background:radial-gradient(circle at 95% 130%,#d6ef82 0 14%,transparent 14.2%),radial-gradient(circle at 95% 130%,#6baf91 0 23%,transparent 23.2%),#103f38;margin-bottom:10px}
-.banner b,.brand{letter-spacing:2px;font-size:12px;font-weight:750}
-.banner h1{font-family:Georgia,serif;font-weight:400;color:white;letter-spacing:-1px;padding:10px 0;font-size:clamp(28px,4vw,42px)}
-.banner p{color:#deeee7;margin:0;width:75%}
-.brand{color:#13685a}.stButton button{border-radius:12px}
-</style>""")
+heading()
+hosted = os.getenv("STUDYMATE_HOSTED") == "1" or bool(os.getenv("RENDER"))
 s = st.session_state
 db = Path(os.getenv("STUDYMATE_DB", "data/progress.sqlite"))
 
@@ -29,12 +30,29 @@ db = Path(os.getenv("STUDYMATE_DB", "data/progress.sqlite"))
 def cite(p):
     st.text(p.text)
     st.caption(
-        "📄 " + p.file.replace("[", "").replace("]", "") + "   ·   Page " + str(p.page)
+        "📄 "
+        + p.file.replace("[", "").replace("]", "").replace("<", "").replace(">", "")
+        + "   ·   Page "
+        + str(p.page)
     )
 
 
 def save(*args):
     try:
+        if hosted:
+            if args:
+                uid, grades = args
+                s.history[uid] = grades
+                s.latest = {"id": uid, "grades": grades}
+            with sqlite3.connect(":memory:") as conn:
+                conn.execute("CREATE TABLE results(topic TEXT, correct INTEGER)")
+                conn.executemany(
+                    "INSERT INTO results VALUES (?,?)",
+                    [g for entry in list(s.history.values())[-100:] for g in entry],
+                )
+                return conn.execute(
+                    "SELECT topic,sum(correct),count(*) FROM results GROUP BY topic ORDER BY avg(correct),topic"
+                ).fetchall()
         db.parent.mkdir(exist_ok=True, parents=True)
         return record(db, s.scope, *args)
     except (OSError, sqlite3.Error):
@@ -49,26 +67,37 @@ def semantic():
     return TextEmbedding("sentence-transformers/all-MiniLM-L6-v2")
 
 
-with st.sidebar:
-    st.html('<div class="brand">◈ &nbsp; AI STUDYMATE</div>')
-    st.subheader("Study library")
-    uploads = st.file_uploader("Add study PDFs", type="pdf", accept_multiple_files=True)
-    demo = st.toggle("Use sample chapter", disabled=bool(uploads))
-    files = [(f.name, f.getvalue()) for f in uploads]
-    if not files and demo:
-        files = [
-            ("Data Structures.pdf", Path("samples/Data Structures.pdf").read_bytes())
-        ]
-    st.caption("Up to 5 PDFs · 12 MB each · 250 pages each. Text-based PDFs only.")
-    st.divider()
-    enabled = bool(os.getenv("GEMINI_API_KEY"))
-    cloud = st.toggle("Gemini explanations", disabled=not enabled)
-    st.caption(
-        "When enabled, your query and selected text go to Gemini."
-        if enabled
-        else "Local mode · Add GEMINI_API_KEY in .env for optional explanations."
-    )
-    st.caption("For private, single-user study. Quiz results stay on this computer.")
+welcome = st.empty()
+uploads = st.file_uploader(
+    "Upload your study material",
+    type="pdf",
+    accept_multiple_files=True,
+    help="Use up to five text PDFs, 12 MB and 250 pages each.",
+)
+if len(uploads) > 5 or sum(f.size for f in uploads) > 24 * 1024**2:
+    st.error("Choose up to five documents totalling 24 MB or less.")
+    st.stop()
+files = [(f.name, f.getvalue()) for f in uploads]
+cloud = False
+api_key = None
+if files:
+    with st.expander("Answer settings · PDF evidence and Gemini"):
+        st.caption(
+            "Only enable Gemini if you allow your question and matching text to be sent to Google. API usage may be billed to your account."
+        )
+        api_key = os.getenv("GEMINI_API_KEY") or st.text_input(
+            "Gemini API key for this session",
+            type="password",
+            max_chars=180,
+            help="The server processes this key in memory. Only use a server you trust.",
+        )
+        cloud = st.toggle("Use Gemini explanations", disabled=not api_key) and bool(
+            api_key
+        )
+        if hosted:
+            st.caption(
+                "The last 100 attempts per document set are stored in this browser. Use a private device."
+            )
 scope = scope_for(files)
 if s.get("scope") != scope:
     for k in (
@@ -86,10 +115,12 @@ if s.get("scope") != scope:
     ):
         s.pop(k, None)
     s.scope = scope
+    s.history = {}
+    s.latest = None
 if not files:
-    st.html(
-        '<div class="banner"><b>YOUR STUDY SPACE</b><h1>What are we learning today?</h1><p>Add your notes in the sidebar or open the sample chapter to get started.</p></div>'
-    )
+    with welcome.container():
+        hero()
+    st.caption("Up to 5 text PDFs · 12 MB per file · 24 MB total · 250 pages per file")
     for col, (n, title, body) in zip(
         st.columns(3),
         [
@@ -99,10 +130,15 @@ if not files:
         ],
     ):
         with col.container(border=True):
-            st.caption(n)
+            st.html(f'<div class="sm-label">STEP {n}</div>')
             st.subheader(title)
             st.write(body)
+    st.caption(
+        "Use trusted study materials. Uploads are processed on the server. Avoid confidential files."
+    )
     st.stop()
+if hosted:
+    restore(scope)
 if len(files) > 5 or len({n for n, _ in files}) != len(files):
     st.error("Choose up to five files with distinct names.")
     st.stop()
@@ -112,7 +148,7 @@ if "index" not in s:
         skipped = []
         try:
             for n, b in files:
-                pages, empty = extract(n, b)
+                pages, empty = (isolated_extract if hosted else extract)(n, b)
                 rows.extend(pages)
                 if empty:
                     skipped.append(f"{n} · skipped {len(empty)} pages without text")
@@ -132,16 +168,15 @@ if "index" not in s:
                     )
             s.index = Index(rows, model)
             s.skipped = skipped
-        except ValueError as err:
+        except (ValueError, RuntimeError) as err:
             st.error(str(err))
             st.stop()
 for warning in s.skipped:
     st.warning(warning)
 idx = s.index
 page_count = len({(p.file, p.page) for p in idx.rows})
-st.html(
-    f'<div class="banner"><b>{len(files)} PDF &nbsp; / &nbsp; {page_count} READABLE PAGES</b><h1>Study with your sources.</h1><p>Ask a question, practise recall and review your progress.</p></div>'
-)
+with welcome.container():
+    hero(len(files), page_count)
 mode = (
     st.segmented_control(
         "Workspace",
@@ -176,7 +211,7 @@ if mode in ("Ask", "Revision"):
             try:
                 with st.spinner("Checking your sources…"):
                     simple, hits = generate(
-                        q or "Summarize these pages", hits[:16], mode
+                        q or "Summarize these pages", hits[:16], mode, api_key
                     )
             except (
                 ValueError,
@@ -245,6 +280,9 @@ elif mode in ("Quiz", "Flashcards"):
         if not deck:
             st.info("No suitable sentences. Broaden the topic or try short answers.")
     if quiz and s.get("quiz"):
+        st.caption(
+            f"{len(s.quiz)} questions available for this round. Use the original PDF term for typed answers."
+        )
         if s.result is None:
             with st.form(s.uid):
                 responses = []
@@ -303,6 +341,10 @@ elif mode in ("Quiz", "Flashcards"):
 else:
     stats = save()
     st.subheader("Your progress")
+    if hosted:
+        st.caption(
+            "Saved in this browser for the current document set. Clearing site data removes saved results."
+        )
     if not stats:
         st.info("Complete a quiz to see your topic breakdown.")
     else:

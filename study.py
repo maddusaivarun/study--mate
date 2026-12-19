@@ -6,65 +6,55 @@ import os
 import random
 import re
 import sqlite3
+import subprocess
+import sys
 from collections import Counter
 from contextlib import closing
-from dataclasses import dataclass
+from pathlib import Path
+from threading import BoundedSemaphore
 
 import faiss
 import numpy as np
-import pymupdf
 import requests
 from pydantic import BaseModel, Field
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
+from pdf_reader import (
+    Passage,
+    extract,  # noqa: F401
+)
 
-@dataclass(frozen=True)
-class Passage:
-    file: str
-    page: int
-    text: str
+_parser_slots = BoundedSemaphore(1)
 
 
-def extract(name, raw):
-    if len(raw) > 12 * 1024**2 or b"%PDF-" not in raw[:1024]:
-        raise ValueError("Choose a valid PDF up to 12 MB.")
-    rows = []
-    skipped = []
-    size = 0
+def isolated_extract(name, raw):
+    if not _parser_slots.acquire(timeout=5):
+        raise ValueError("Another file is processing. Please retry shortly.")
     try:
-        with pymupdf.open(stream=raw, filetype="pdf") as pdf:
-            if pdf.needs_pass or len(pdf) > 250:
-                raise ValueError(
-                    "Unlock the file first or split it into at most 250 pages."
-                )
-            for i, page in enumerate(pdf, 1):
-                text = " ".join(page.get_text(sort=True).split())
-                size += len(text)
-                if size > 800000:
-                    raise ValueError("Split this large document into smaller chapters.")
-                if not text:
-                    skipped.append(i)
-                words = text.split()
-                while words:
-                    end = min(len(words), 115)
-                    if end < len(words):
-                        end = next(
-                            (
-                                j
-                                for j in range(end, 60, -1)
-                                if words[j - 1].endswith((".", "!", "?"))
-                            ),
-                            end,
-                        )
-                    rows.append(Passage(name, i, " ".join(words[:end])))
-                    if end == len(words):
-                        break
-                    words = words[end - 15 :]
-    except (RuntimeError, pymupdf.FileDataError) as e:
-        raise ValueError("Could not read this PDF. Export a fresh copy.") from e
-    if not rows:
-        raise ValueError("No readable text. Run OCR on scanned pages first.")
-    return rows, skipped
+        job = subprocess.run(
+            [sys.executable, str(Path(__file__).with_name("pdf_reader.py"))],
+            input=raw,
+            capture_output=True,
+            timeout=15,
+            check=True,
+            env={
+                k: os.environ[k]
+                for k in ("PATH", "SYSTEMROOT", "WINDIR", "TEMP", "TMP", "HOME")
+                if k in os.environ
+            },
+        )
+        payload = json.loads(job.stdout)
+        if "error" in payload:
+            raise ValueError(payload["error"])
+        return [Passage(name, page, text) for page, text in payload["rows"]], payload[
+            "empty"
+        ]
+    except (subprocess.SubprocessError, json.JSONDecodeError, OSError) as exc:
+        raise ValueError(
+            "This PDF could not be processed within the server limits. Split it into smaller chapters."
+        ) from exc
+    finally:
+        _parser_slots.release()
 
 
 def terms(text):
@@ -105,10 +95,10 @@ class Index:
     def __init__(self, rows, model=None):
         self.rows = rows
         self.model = model
-        if len(rows) > 1800:
+        if len(rows) > (750 if os.getenv("STUDYMATE_HOSTED") == "1" else 1800):
             raise ValueError("Select fewer chapters for this session.")
         self.encoder = TfidfVectorizer(
-            max_features=6000, sublinear_tf=True, token_pattern=r"(?u)\b\w+\b"
+            max_features=3200, sublinear_tf=True, token_pattern=r"(?u)\b\w+\b"
         )
         vectors = self.encode([r.text for r in rows], True)
         self.db = faiss.IndexFlatIP(vectors.shape[1])
@@ -157,7 +147,7 @@ class Selection(BaseModel):
     simple: str = Field(default="", max_length=900)
 
 
-def generate(question, hits, mode):
+def generate(question, hits, mode, api_key=None):
     """An empty selection is a refusal. Source labels never come from the model."""
     model = os.getenv("GEMINI_MODEL") or "gemini-2.5-flash"
     if not re.fullmatch(r"[A-Za-z0-9._-]+", model):
@@ -188,7 +178,7 @@ def generate(question, hits, mode):
     }
     res = requests.post(
         f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-        headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+        headers={"x-goog-api-key": api_key or os.environ["GEMINI_API_KEY"]},
         json=payload,
         timeout=(5, 40),
     )
@@ -230,7 +220,7 @@ def generate(question, hits, mode):
         }
         verify = requests.post(
             f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-            headers={"x-goog-api-key": os.environ["GEMINI_API_KEY"]},
+            headers={"x-goog-api-key": api_key or os.environ["GEMINI_API_KEY"]},
             json=check,
             timeout=(5, 40),
         )

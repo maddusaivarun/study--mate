@@ -10,6 +10,7 @@ p.goto("http://127.0.0.1:8502")
 def snap(name):
     p.wait_for_timeout(600)
     assert not p.locator("[data-testid=stException]").count()
+    assert "BidiComponent Error" not in p.locator("body").inner_text()
     print(name, flush=True)
 
 
@@ -69,5 +70,10 @@ p.reload()
 p.locator("input[type=file]").set_input_files("samples/Data Structures.pdf")
 click("Progress")
 see("Accuracy")
+second = b.new_page()
+second.goto("http://127.0.0.1:8502")
+second.locator("input[type=file]").set_input_files("samples/Data Structures.pdf")
+second.get_by_text("Progress", exact=True).first.click()
+second.get_by_text("Complete a quiz to see").wait_for()
 print("PASS")
 b.close()

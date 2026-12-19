@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <meta name="theme-color" content="#103e35" />
+    <title>StudyMate AI · Study workspace</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="/book.svg" />
+    <script src="/sql-wasm.js" defer></script>
+    <script type="module" src="/main.js"></script>
+  </head>
+  <body>
+    <header>
+      <div class="brand">
+        <i data-lucide="book-open"></i>StudyMate <span>AI</span>
+      </div>
+      <div class="right">
+        <small class="privacy"
+          ><i data-lucide="shield-check"></i> On this device</small
+        ><button id="settings">
+          <i data-lucide="settings"></i> AI settings
+        </button>
+      </div>
+    </header>
+    <main>
+      <aside>
+        <b class="eyebrow">WORKSPACE</b>
+        <nav></nav>
+        <section class="library">
+          <b class="eyebrow">YOUR FILES</b>
+          <div id="list"></div>
+          <button id="add"><i data-lucide="plus"></i> Add PDFs</button>
+        </section>
+      </aside>
+      <article>
+        <section id="hero">
+          <div>
+            <b class="eyebrow" id="over">YOUR STUDY LIBRARY</b>
+            <h1 id="heading">
+              Turn your notes into<br /><em>your next quiz.</em>
+            </h1>
+            <p id="intro">
+              Find answers by page, revise a topic and practise what you missed.
+            </p>
+          </div>
+          <img alt="" src="/book.svg" />
+        </section>
+        <input
+          type="file"
+          id="files"
+          hidden
+          multiple
+          accept="application/pdf,.pdf"
+        />
+        <div id="status" role="status"></div>
+        <section id="view"></section>
+      </article>
+    </main>
+    <dialog id="dialog">
+      <form method="dialog"><button class="close">Close</button></form>
+      <div id="detail"></div>
+    </dialog>
+    <noscript>Enable JavaScript to read PDFs on this device.</noscript>
+  </body>
+</html>
