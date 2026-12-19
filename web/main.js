@@ -405,7 +405,7 @@ function render(i) {
       $("drop").classList.remove("drag");
       add([...e.dataTransfer.files]);
     };
-    msg("Choose a PDF to open " + titles[i].toLowerCase() + ".");
+    if (i) msg("Choose your PDF to continue to " + titles[i] + ".");
     return;
   }
   if (i < 2) ask(i);
@@ -532,7 +532,9 @@ function search(q) {
     rank.push({ hit, score, complete });
   }
   rank.sort((a, b) => b.score - a.score);
-  const result = rank.map((x) => x.hit);
+  const result = rank
+    .filter((x) => !rank[0].complete || x.complete)
+    .map((x) => x.hit);
   result.partial = rank.length > 0 && !rank[0].complete;
   return result;
 }
@@ -603,6 +605,7 @@ function ask(i) {
     ) + '<div id="results"></div>',
   );
   function show({ q, hits, answer, sources = [], selection = 0 }) {
+    const pageTotal = new Set(hits.map((r) => r.file + "|" + r.page)).size;
     $("q").value = q;
     $("results").innerHTML = hits.length
       ? "<h3>" +
@@ -614,11 +617,13 @@ function ask(i) {
         (answer ? sources.map(cite).join("") : "") +
         '<p class="muted">' +
         hits.length +
-        " passages across " +
-        new Set(hits.map((r) => r.file + "|" + r.page)).size +
-        " pages." +
+        (hits.length === 1 ? " passage on " : " passages across ") +
+        pageTotal +
+        (pageTotal === 1 ? " page." : " pages.") +
         (answer
-          ? " Gemini reviewed " + selection + " selected passages."
+          ? " Gemini reviewed " +
+            selection +
+            (selection === 1 ? " selected passage." : " selected passages.")
           : "") +
         '</p><div id="passages"></div><button id="more">Show more passages</button>' +
         '<br><button id="save">Download notes</button>'
@@ -756,12 +761,15 @@ function ask(i) {
       $("results").replaceChildren();
       try {
         const out = await explain(
-          q || "Summarize the selected pages",
+          /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
+            ? "Summarize the selected pages. Include key facts from each supplied passage."
+            : q,
           candidates,
         );
         if (v !== version) return;
         answer = out[0];
         sources = out[1];
+        if (hits.partial) hits = sources;
         if (!sources.length && !i && !overview && !/^pages?\s*\d+/i.test(q))
           hits = [];
         msg("");
@@ -917,7 +925,8 @@ function practice(isQuiz) {
         area.innerHTML =
           '<form id="exam"><p class="muted">' +
           batch.length +
-          " questions · Supply the missing term exactly as it appears in the PDF.</p>" +
+          (batch.length === 1 ? " question" : " questions") +
+          " · Supply the missing term exactly as it appears in the PDF.</p>" +
           batch
             .map((x, i) =>
               card(
