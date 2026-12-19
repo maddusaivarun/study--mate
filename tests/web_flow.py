@@ -9,6 +9,7 @@ p.set_default_timeout(4000)
 errors = []
 p.on("pageerror", lambda e: errors.append(str(e)))
 p.on("console", lambda m: print(m.text[:180]) if m.type == "error" else None)
+p.route("**/api/explain", lambda route: route.fulfill(json={"gemini": True, "nvidia": False}))
 p.goto("http://localhost:8198")
 
 
@@ -31,6 +32,11 @@ def upload():
 
 p.wait_for_timeout(300)
 shot(1)
+click("Auto AI · Settings")
+see("Gemini is available here")
+assert p.locator("#nv").is_disabled()
+assert p.locator("#enable").is_enabled()
+click("Use PDF only")
 upload()
 p.locator("#q").fill("What is a stack?")
 click("Find answer")

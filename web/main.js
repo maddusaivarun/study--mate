@@ -75,8 +75,8 @@ let docs = [],
   quiz = null,
   deck = null,
   notes = {},
-  refs = [],
-  session = [];
+  refs = [];
+const unsaved = new Map();
 const storageKey = () => "studymate.quiz.v2." + scope;
 const words = (s) => s.toLowerCase().match(/[\p{L}\p{N}]+/gu) || [];
 const stop = new Set(
@@ -121,19 +121,32 @@ $("dialog").onclose = () => {
 };
 $("settings").onclick = () => {
   modal(
-    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv">NVIDIA only</button><button id="enable">Gemini only</button><button id="off">Use PDF only</button></div>',
+    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability" role="status">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv" disabled>NVIDIA only</button><button id="enable" disabled>Gemini only</button><button id="off">Use PDF only</button></div>',
   );
   const status = $("availability");
-  fetch("/api/explain")
-    .then((r) => r.json())
-    .then((x) => {
-      status.textContent =
-        "AI services · NVIDIA " +
-        (x.nvidia ? "configured" : "missing") +
-        " · Gemini " +
-        (x.gemini ? "configured" : "missing");
+  const nv = $("nv"), google = $("enable"), auto = $("auto");
+  fetch("/api/explain", { signal: AbortSignal.timeout(6000) })
+    .then((r) => {
+      if (!r.ok) throw Error();
+      return r.json();
     })
-    .catch(() => (status.textContent = "Could not check server keys."));
+    .then((x) => {
+      if (typeof x.nvidia !== "boolean" || typeof x.gemini !== "boolean")
+        throw Error();
+      nv.disabled = !x.nvidia;
+      google.disabled = !x.gemini;
+      auto.disabled = !x.nvidia && !x.gemini;
+      status.textContent = x.nvidia && x.gemini
+        ? "Available here · NVIDIA and Gemini"
+        : x.gemini
+          ? "Gemini is available here. NVIDIA is limited to the private evaluation."
+          : x.nvidia
+            ? "NVIDIA is available here. Gemini is unavailable."
+            : "No AI service configured. Use PDF only.";
+    })
+    .catch(() => {
+      status.textContent = "Could not check AI services. Retry Settings or use PDF only.";
+    });
   function setMode(choice) {
     provider = choice;
     ai = choice !== "local";
@@ -274,7 +287,6 @@ function reset(destination = 0) {
     .join("-");
   quiz = deck = null;
   notes = {};
-  session = [];
   render(destination);
 }
 function render(i) {
@@ -820,8 +832,9 @@ function ask(i) {
   if (notes[i]) show(notes[i]);
   $("ask").onsubmit = async (e) => {
     e.preventDefault();
-    const q = $("q").value.trim(),
-      v = ++version;
+    const q = $("q").value.trim();
+    if (!q && !i) return msg("Enter a question or a page number.");
+    const v = ++version;
     const overview =
       (!q && i) ||
       (/summari[sz]|overview|summary|revise/i.test(q) &&
@@ -934,7 +947,7 @@ function cards(topic) {
     seen.add(r.text);
     const candidates = (r.text.match(/[\p{L}][\p{L}\p{N}-]*/gu) || []).filter(
       (w) =>
-        w.length > 2 &&
+        w.length > 2 && w.length <= 100 &&
         !stop.has(w.toLowerCase()) &&
         !/^(chapter|unit|used|using|known|called|page|following|example)$/i.test(
           w,
@@ -959,7 +972,8 @@ function cards(topic) {
     });
   }
   all.sort((a, b) => a.r.page - b.r.page);
-  const pool = shuffle([...new Set(all.map((c) => c.answer))]).slice(0, 40);
+  const distinct = new Map(all.map((c) => [c.answer.toLowerCase(), c.answer]));
+  const pool = shuffle([...distinct.values()]).slice(0, 40);
   const range = topic.match(/^pages?\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i);
   const filtered = all.filter((x) =>
     range
@@ -1024,6 +1038,7 @@ function practice(isQuiz) {
     draw();
   };
   function draw() {
+    refs = [];
     const area = $("activity");
     if (isQuiz && quiz) {
       const { batch, grades } = quiz;
@@ -1157,6 +1172,7 @@ function practice(isQuiz) {
   draw();
 }
 function history() {
+  if (unsaved.has(scope)) return unsaved.get(scope);
   try {
     const data = JSON.parse(localStorage.getItem(storageKey()) || "[]");
     if (!Array.isArray(data)) throw Error();
@@ -1174,14 +1190,16 @@ function history() {
           ),
       );
   } catch {
-    return session;
+    return [];
   }
 }
 function save(grades) {
-  session = [...history(), grades].slice(-100);
+  const session = [...history(), grades].slice(-100);
   try {
     localStorage.setItem(storageKey(), JSON.stringify(session));
+    unsaved.delete(scope);
   } catch {
+    unsaved.set(scope, session);
     msg("Storage unavailable. Scores will last for this tab only.");
   }
 }
