@@ -26,3 +26,9 @@ Open http://127.0.0.1:8501 and enable **Use sample chapter**. Ask “What is a s
 ## Verification and limits
 
 Run `python -m pip install pytest` and `python -m pytest -q`. Use trusted PDFs only. This is a single-user local app. Anyone with access to the same instance and files can see the same results. Keep it on loopback. Before public hosting, add authentication, per-user isolation, file processing isolation, quotas, backups, monitoring and live provider tests. Evidence checks reduce unsupported output but cannot guarantee factual correctness. Always inspect the supporting passage.
+
+## Review materials
+
+[Project report](docs/StudyMate-Report.pdf) · [30-day checklist](docs/Roadmap.md) · [Test results](docs/Test-results.md) · [36-second walkthrough](docs/StudyMate-Demo.mp4)
+
+![StudyMate architecture](docs/Architecture.png)
