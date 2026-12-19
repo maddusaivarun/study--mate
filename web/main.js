@@ -624,7 +624,7 @@ async function explain(q, hits, summary = false) {
   }
   const res = await fetch("/api/explain", {
     method: "POST",
-    signal: AbortSignal.timeout(46000),
+    signal: AbortSignal.timeout(55000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question: q, evidence, provider, summary }),
   });

@@ -77,14 +77,14 @@ async function nemotron(question, evidence, summary, backup) {
     try {
       const { rankings } = await nvidia(
         process.env.NVIDIA_RERANK_URL ||
-          "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-1b/reranking",
+          "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking",
         {
-          model: "nvidia/nemotron-3.5-rerank-1b",
+          model: "nvidia/nemotron-3.5-rerank-8b",
           query: { text: question },
           passages: evidence.map((text) => ({ text })),
-          truncate: "END",
+          truncate: "NONE",
         },
-        backup ? 3000 : 12000,
+        backup ? 3000 : 20000,
       );
       if (
         Array.isArray(rankings) &&
