@@ -1,3 +1,7 @@
+# Private NVIDIA evaluation branch
+
+Use only synthetic material on this protected preview. The preview uses NVIDIA Nemotron 3.5 Super VL and Rerank 8B. It runs a two-passage integration check on preview builds with the internal evaluation flag. The build reports only HTTP status and pass/fail checks. A ready build alone does not establish provider availability. Do not promote this evaluation branch to production.
+
 # AI StudyMate
 
 Study from your PDFs with page-linked answers, revision notes, practice questions, flashcards and a local progress tracker.
@@ -62,7 +66,7 @@ Start with any home card and select a PDF. After a quiz, reopen the same files i
 
 Open two or more PDFs and check the files to study. Changing the selection resets the current activity and switches to the quiz history for that combination. The page inspector still lists all open files. Ask a follow-up to reuse the previous passages and topic. The last 12 questions stay in memory until the page reloads, provider changes or the source selection changes.
 
-For questions, the browser searches readable pages locally and reserves space for each matching file. NVIDIA Nemotron 3.5 Rerank 1B orders the shortlisted passages when available. Nemotron 3.5 Super VL 120B A12B generates a JSON answer. The server maps citations back to original passage indices and rejects invalid indices and unsupported numbers. These checks cannot guarantee semantic accuracy. Verify claims in the page preview. Revision summaries retain document order and use a sample of up to 16 passages. Select a section for closer review.
+For questions, the browser searches readable pages locally and reserves space for each matching file. NVIDIA Nemotron 3.5 Rerank 8B orders the shortlisted passages when available. Nemotron 3.5 Super VL 120B A12B generates a JSON answer. The server maps citations back to original passage indices and rejects invalid indices and unsupported numbers. These checks cannot guarantee semantic accuracy. Verify claims in the page preview. Revision summaries retain document order and use a sample of up to 16 passages. Select a section for closer review.
 
 Run `node --test tests/providers.test.cjs` for simulated API checks. Serve the built web directory at localhost port 8198 and run `python tests/notebook_flow.py` for two-source browser tests with controlled replies. For live verification, select NVIDIA only, ask a question with multiple matching passages and verify the NVIDIA Nemotron label, ranking indicator and cited pages. Missing credentials or provider failures leave exact PDF search available.
 
