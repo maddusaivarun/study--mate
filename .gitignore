@@ -1,0 +1,10 @@
+.env*
+!.env.example
+*.sqlite*
+*.db*
+.venv/
+__pycache__/
+.*cache/
+.streamlit/secrets.toml
+data/
+uploads/
