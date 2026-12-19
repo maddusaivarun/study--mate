@@ -84,7 +84,7 @@ async function nemotron(question, evidence, summary, backup) {
           passages: evidence.map((text) => ({ text })),
           truncate: "NONE",
         },
-        backup ? 3000 : 20000,
+        backup ? 10000 : 20000,
       );
       if (
         Array.isArray(rankings) &&
@@ -127,7 +127,7 @@ async function nemotron(question, evidence, summary, backup) {
         },
       ],
     },
-    backup ? 11500 : 30000,
+    backup ? 20000 : 30000,
   );
   const content = data.choices[0].message.content
     .trim()
@@ -208,7 +208,7 @@ module.exports = async function handler(req, res) {
     },
   });
   try {
-    const signal = AbortSignal.timeout(useNvidia ? 9500 : 22000);
+    const signal = AbortSignal.timeout(22000);
     for (const model of [
       "gemini-3.1-flash-lite",
       "gemini-2.5-flash-lite",

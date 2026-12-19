@@ -3,7 +3,7 @@ if (process.env.VERCEL_ENV === "preview" && process.env.NVIDIA_INTERNAL_EVALUATI
   const handler = require("../api/explain.js");
   const send = global.fetch;
   global.fetch = async (url, options) => {
-    const endpoint = url.endsWith("reranking") ? "rank" : "chat";
+    const endpoint = url.includes("googleapis.com") ? "Gemini" : url.endsWith("reranking") ? "rank" : "chat";
     try {
       const res = await send(url, options);
       console.log("StudyMate probe", endpoint, res.status);
@@ -13,13 +13,13 @@ if (process.env.VERCEL_ENV === "preview" && process.env.NVIDIA_INTERNAL_EVALUATI
       throw error;
     }
   };
-  async function run() {
+  async function run(provider) {
     const host = "study.test";
     const req = {
       method: "POST",
       headers: { host, origin: "https://" + host, "content-type": "application/json" },
       body: {
-        provider: "nvidia",
+        provider,
         question: "How many specimens did the Iris team record?",
         evidence: ["The Cedar team recorded 12 specimens.", "The Iris team recorded 37 specimens."]
       }
@@ -28,11 +28,11 @@ if (process.env.VERCEL_ENV === "preview" && process.env.NVIDIA_INTERNAL_EVALUATI
       setHeader() {},
       status(code) { this.code = code; return this; },
       json(result) {
-        console.log("StudyMate probe handler", this.code, "ranked", result.reranked === true,
+        console.log("StudyMate probe handler", provider, this.code, "served by", result.provider || "none", "ranked", result.reranked === true,
           "answer", /\b37\b/.test(result.answer || ""), "citation", JSON.stringify(result.ids) === "[1]");
       }
     };
     await handler(req, res);
   }
-  run().catch(() => console.log("StudyMate probe failed"));
+  Promise.all([run("nvidia"), run("gemini")]).catch(() => console.log("StudyMate probe failed"));
 }
