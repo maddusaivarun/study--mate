@@ -69,6 +69,20 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     click('Review mistakes')
     p.get_by_text('Accuracy',exact=True).wait_for()
     assert not p.locator('.misses').count()
+    # Simulate a full browser disk while reads still return the last stored attempt.
+    p.evaluate("""() => {
+        Storage.prototype.setItem = () => {throw new DOMException('Full','QuotaExceededError')};
+    }""")
+    click('Quiz')
+    p.locator('#filter').fill('page 1')
+    p.locator('#kind').select_option(label='Short answer')
+    click('Start quiz')
+    p.locator('#exam input').first.fill('wrong')
+    click('Check answers')
+    assert 'Storage unavailable' in p.locator('#status').inner_text()
+    click('Progress')
+    p.locator('.misses').wait_for()
+    assert 'Amber' in p.locator('.misses').inner_text()
     assert not errors,errors
     print("PASS: mobile navigation, 24 pages with OCR, citations, notes, saved mistakes and retry")
     b.close()
