@@ -1,16 +1,48 @@
-# Private NVIDIA evaluation branch
+# StudyMate · Private evaluation
 
-Use only synthetic material on this protected preview. The preview uses NVIDIA Nemotron 3.5 Super VL and Rerank 8B. It runs a two-passage integration check on preview builds with the internal evaluation flag. The build reports only HTTP status and pass/fail checks. A ready build alone does not establish provider availability. Do not promote this evaluation branch to production.
+This protected preview uses Gemini and NVIDIA Nemotron with Rerank 8B. Use synthetic material only and keep trial outputs internal. Preview builds check both providers against two sample passages. Do not promote this branch to production.
 
-# AI StudyMate
+[Public app](https://studymate-varun.vercel.app) · [Project report](docs/StudyMate-Report.pdf) · [Architecture](docs/Architecture.png) · [Test results](docs/Test-results.md) · [Video walkthrough](docs/StudyMate-Demo.mp4)
 
-Study from your PDFs with page-linked answers, revision notes, practice questions, flashcards and a local progress tracker.
+StudyMate helps students find answers in their own PDFs, check the original pages and practise topics they missed.
 
 ![StudyMate upload screen](docs/Workspace.png)
 
-## Run on your computer
+## Try it with a sample
 
-Use Python 3.12. On Windows, extract the project and double-click **Start-StudyMate.bat**. On macOS or Linux, run these commands inside the project folder.
+Upload [Data Structures.pdf](samples/Data%20Structures.pdf) and ask **What is a stack?** Open the page 1 citation to check the definition. Ask about photosynthesis to see how the app handles a question outside the notes.
+
+Use **Revision** to export passages with page references. **Quiz** and **Flashcards** hide a term from a sentence for recall practice. **Progress** shows missed questions and flags topics below 70% accuracy.
+
+## Web app
+
+Automatic mode tries NVIDIA first and falls back to Gemini on service errors. The public site uses Gemini. Choose **PDF only** in Settings to keep questions and text on your device. When online explanations are enabled, the server sends your question and up to 16 passages to the selected provider. Check the cited pages before relying on an answer.
+
+- **Documents** — Open up to five PDFs, 32 MB each and 64 MB combined. Each file can contain up to 600 pages and three million extracted characters.
+- **Scans** — PDF.js extracts text. Tesseract.js runs locally on pages with little text. Use Scan settings for image-heavy PDFs and inspect the page count for unreadable pages. Clear printed English works best.
+- **History** — The browser stores up to 100 quiz attempts per set of PDFs. Reopen the same files in the same browser profile to recover scores. Clearing site data removes them. Scores do not sync across devices.
+
+### Local web build
+
+Use Node.js 24 and Python 3.12 from the repository root.
+
+```sh
+npm ci --prefix web
+npm run build --prefix web
+python -m http.server 8198 --directory web/dist
+```
+
+Open [localhost:8198](http://localhost:8198) in Chromium and choose **PDF only**. The static server does not run the Vercel function.
+
+### Vercel configuration
+
+Deploy the repository root using the Other preset and the included `vercel.json`. Set `GEMINI_API_KEY` as a sensitive environment variable and redeploy. Keep credentials out of client files and Git. Configure provider quotas because request limits apply per server instance.
+
+## Python app
+
+The Streamlit edition uses PyMuPDF for extraction, TF-IDF and FAISS for retrieval, and SQLite for local scores. Scanned PDFs need text recognition before upload in this edition.
+
+On Windows, run **Start-StudyMate.bat**. On macOS or Linux, run these commands from the project folder.
 
 ```sh
 python3.12 -m venv .venv
@@ -19,59 +51,20 @@ python -m pip install -r requirements.txt
 python -m streamlit run app.py --server.address 127.0.0.1
 ```
 
-Open http://127.0.0.1:8501 and upload a PDF, such as the included **samples/Data Structures.pdf**. Ask “What is a stack?” and check page 1. Ask about photosynthesis to see a refusal. Open Revision for an overview or type a topic. Try a mixed quiz, reveal a flashcard and check Progress. Close the terminal to stop the server. The first install needs internet access.
+Open [localhost:8501](http://127.0.0.1:8501). Local search works without a key. For Gemini, copy `.env.example` to `.env`, set `GEMINI_API_KEY` and `GEMINI_MODEL`, restart and enable Gemini in Settings. Optional MiniLM retrieval requires `fastembed==0.10.0` and `SEMANTIC=1`.
 
-## Choose your study mode
+## Tests
 
-- Local mode needs no key. PyMuPDF reads text by physical PDF page. Overlapping chunks feed a TF-IDF embedding model and in-memory FAISS index. Search returns matching sentences. The revision overview selects a sentence per readable page where possible. Use specific English keywords. Scans need OCR first. Diagrams, equations, columns and tables may lose meaning.
-- For optional Gemini explanations, copy .env.example to .env, set GEMINI_API_KEY privately and select an available GEMINI_MODEL for your account. Restart and enable Gemini in Answer settings. It sends the question and selected sentences to Google, then may send an explanation and evidence for a second check. Usage may incur charges. Never commit a key. For broad summaries Gemini considers at most the first 16 highlights. Turn Gemini off for the full local list.
-- For optional neural embeddings, install fastembed==0.10.0 and set SEMANTIC=1 in .env before launch. MiniLM downloads on first use. Search still requires matching terms for evidence. The default setup does not download neural weights.
-- Quiz and flashcard generation removes a term from a source sentence. Choices come from the loaded documents. Short answers match the missing term ignoring case and outer spaces. Source sentences explain the answer in context. Check ambiguous questions against the cited page. A topic filter overrides the automatic keyword label.
-- In desktop mode SQLite saves correctness by attempt and topic in data/progress.sqlite. Reopen the same files with unchanged names to recover results. Scores below 70% trigger review. The index and PDF bytes are session data. To reset all results, stop the app and remove the local database after backing it up.
+```sh
+python -m pip install pytest playwright
+python -m playwright install chromium
+python -m pytest -q
+node --test tests/providers.test.cjs
+```
 
-## Vercel web edition
+With the local web build running on port 8198, run `python tests/web_flow.py`, `python tests/coverage_flow.py` and `python tests/notebook_flow.py`. The separate Streamlit browser test expects hosted mode with `STUDYMATE_HOSTED=1` on port 8502.
 
-The web edition runs on the student's device. Deploy the repository root with the Other preset and the included vercel.json. The build installs locked npm dependencies inside web and publishes only web/dist. PDF-only study works without a server key. Optional AI explanations use a Vercel function.
-
-1. Run `npm ci --prefix web` followed by `npm run build --prefix web` using Node 24.
-2. Run `python -m http.server 8198 --directory web/dist` and open http://localhost:8198 in a recent Chromium browser.
-3. Upload text PDFs. Click a citation to inspect the original page. Open Revision to export excerpts, Quiz to record a score, Flashcards to practise recall and Progress to retry a weak topic.
-4. Automatic mode tries NVIDIA first when configured and falls back to Gemini on service errors. Set GEMINI_API_KEY as a sensitive production variable on Vercel and redeploy. Follow the NVIDIA requirements below before enabling a second provider. Never put keys in web assets. Settings shows configuration status only. Select NVIDIA only or Gemini only to restrict sharing, or PDF only for local study. The question and up to 16 passages travel through the same-origin API. Provider usage can incur costs. Set quotas and monitor errors, since throttling is per instance. Static hosting alone cannot serve the API.
-
-PDF.js reads up to five PDFs (32 MB each, 64 MB total, 600 pages and 3 million extracted characters per file). Document bytes stay in memory. Local search matches terms in sentences. SQLite via sql.js calculates topic statistics from up to 100 quiz attempts saved in local storage per set of file contents. Reopen the same PDFs in the same browser profile. Clearing site data removes history. There is no account or cross-device sync. Avoid shared profiles and confidential material.
-
-The Python edition uses PyMuPDF, FAISS and Streamlit separately. Set STUDYMATE_HOSTED=1 for its hosted-mode isolation test. The browser edition does not run these Python libraries. The original project report and diagram describe the Python edition.
-
-## Verification and limits
-
-Run `python -m pip install pytest` and `python -m pytest -q`. The browser test requires hosted mode. Live Gemini, Windows installation, sustained concurrent load and account-based access are outside the tested scope. Check source excerpts for accuracy.
-
-## Review materials
-
-[Project report](docs/StudyMate-Report.pdf) · [30-day checklist](docs/Roadmap.md) · [Test results](docs/Test-results.md) · [36-second walkthrough](docs/StudyMate-Demo.mp4)
-
-![StudyMate architecture](docs/Architecture.png)
-
-
-## Page coverage and practice
-
-Open the page counter to inspect each page, its extraction method and its text. Tesseract runs on the device for pages with very little text. Use Scan settings before selection to force OCR for image-heavy PDFs with headers. Clear printed English works best. Tables, handwriting, formulas and poor scans can lose information.
-
-Search covers every readable page. Type a page number such as "page 24" to focus on it. Revision keeps a highlight per readable page. AI requests use up to 16 excerpts at a time. Use Explain this section for a specific group. Downloads include all matching excerpts, including pages beyond the first visible group.
-
-Start with any home card and select a PDF. After a quiz, reopen the same files in the same browser profile to review missed terms and retry them. Older attempts without question references contribute only to topic totals.
-
-
-## Source selection and NVIDIA on Vercel
-
-Open two or more PDFs and check the files to study. Changing the selection resets the current activity and switches to the quiz history for that combination. The page inspector still lists all open files. Ask a follow-up to reuse the previous passages and topic. The last 12 questions stay in memory until the page reloads, provider changes or the source selection changes.
-
-For questions, the browser searches readable pages locally and reserves space for each matching file. NVIDIA Nemotron 3.5 Rerank 8B orders the shortlisted passages when available. Nemotron 3.5 Super VL 120B A12B generates a JSON answer. The server maps citations back to original passage indices and rejects invalid indices and unsupported numbers. These checks cannot guarantee semantic accuracy. Verify claims in the page preview. Revision summaries retain document order and use a sample of up to 16 passages. Select a section for closer review.
-
-Run `node --test tests/providers.test.cjs` for simulated API checks. Serve the built web directory at localhost port 8198 and run `python tests/notebook_flow.py` for two-source browser tests with controlled replies. For live verification, select NVIDIA only, ask a question with multiple matching passages and verify the NVIDIA Nemotron label, ranking indicator and cited pages. Missing credentials or provider failures leave exact PDF search available.
-
-
-### NVIDIA deployment requirements
+## NVIDIA access
 
 The [NVIDIA API trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) restrict use to internal testing and evaluation. Never use trial keys or generated trial content in production.
 
