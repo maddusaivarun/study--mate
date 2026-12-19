@@ -502,3 +502,29 @@ summary {
   font-size: 13px;
   padding: 9px 12px;
 }
+.file .pick,
+#follow {
+  width: 18px;
+  height: 18px;
+  accent-color: #176953;
+  flex: none;
+  cursor: pointer;
+}
+#history:not(:empty) {
+  margin: 14px 0;
+  flex-wrap: wrap;
+}
+#history select {
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 210px;
+}
+#history label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  overflow-wrap: anywhere;
+}
+#dialog .row {
+  flex-wrap: wrap;
+}

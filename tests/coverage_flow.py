@@ -38,7 +38,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         chooser.value.set_files(path)
         p.locator('#inspect').wait_for()
         assert '24 / 24' in p.locator('#inspect').inner_text()
-    click('Gemini on · Settings')
+    click('Auto AI · Settings')
     click('Use PDF only')
     open_card('Ask your notes')
     p.screenshot(path=str(Path(tmp)/'phone.png'))

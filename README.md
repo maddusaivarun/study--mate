@@ -32,7 +32,7 @@ The web edition runs on the student's device. Deploy the repository root with th
 1. Run `npm ci --prefix web` followed by `npm run build --prefix web` using Node 24.
 2. Run `python -m http.server 8198 --directory web/dist` and open http://localhost:8198 in a recent Chromium browser.
 3. Upload text PDFs. Click a citation to inspect the original page. Open Revision to export excerpts, Quiz to record a score, Flashcards to practise recall and Progress to retry a weak topic.
-4. Gemini is enabled by default for questions and revision. Choose PDF only in Settings to opt out before asking anything. Set GEMINI_API_KEY as a sensitive production variable on Vercel and redeploy after changes. Only selected text and questions go to the same-origin API and Google. The server checks citation indices and numbers. This cannot guarantee semantic accuracy. Per-instance throttling is best effort. Configure provider quotas to cap usage. Static local testing alone does not serve the API.
+4. Automatic mode tries NVIDIA first when configured and falls back to Gemini on service errors. Set NVIDIA_API_KEY and/or GEMINI_API_KEY as sensitive production variables on Vercel, then redeploy. Never put keys in web assets. Settings shows key presence only. Select NVIDIA only or Gemini only to restrict sharing, or PDF only for local study. The question and up to 16 passages travel through the same-origin API. Provider usage can incur costs. Set quotas and monitor errors, since throttling is per instance. Static hosting alone cannot serve the API.
 
 PDF.js reads up to five PDFs (32 MB each, 64 MB total, 600 pages and 3 million extracted characters per file). Document bytes stay in memory. Local search matches terms in sentences. SQLite via sql.js calculates topic statistics from up to 100 quiz attempts saved in local storage per set of file contents. Reopen the same PDFs in the same browser profile. Clearing site data removes history. There is no account or cross-device sync. Avoid shared profiles and confidential material.
 
@@ -56,3 +56,12 @@ Open the page counter to inspect each page, its extraction method and its text. 
 Search covers every readable page. Type a page number such as "page 24" to focus on it. Revision keeps a highlight per readable page. AI requests use up to 16 excerpts at a time. Use Explain this section for a specific group. Downloads include all matching excerpts, including pages beyond the first visible group.
 
 Start with any home card and select a PDF. After a quiz, reopen the same files in the same browser profile to review missed terms and retry them. Older attempts without question references contribute only to topic totals.
+
+
+## Source selection and NVIDIA on Vercel
+
+Open two or more PDFs and check the files to study. Changing the selection resets the current activity and switches to the quiz history for that combination. The page inspector still lists all open files. Ask a follow-up to reuse the previous passages and topic. The last 12 questions stay in memory until the page reloads, provider changes or the source selection changes.
+
+For questions, the browser searches readable pages locally and reserves space for each matching file. NVIDIA Llama 3.2 NV-RerankQA 1B v2 orders the shortlisted passages when available. Nemotron 3 Nano 30B A3B generates a JSON answer. The server maps citations back to original passage indices and rejects invalid indices and unsupported numbers. These checks cannot guarantee semantic accuracy. Verify claims in the page preview. Revision summaries retain document order and use a sample of up to 16 passages. Select a section for closer review.
+
+Run `node --test tests/providers.test.cjs` for simulated API checks. Serve the built web directory at localhost port 8198 and run `python tests/notebook_flow.py` for two-source browser tests with controlled replies. For live verification, select NVIDIA only, ask a question with multiple matching passages and verify the NVIDIA Nemotron label, ranking indicator and cited pages. Missing credentials or provider failures leave exact PDF search available.

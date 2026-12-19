@@ -66,7 +66,9 @@ const sql = window.initSqlJs().catch(() => null);
 let docs = [],
   rows = [],
   mode = 0,
-  gemini = true,
+  ai = true,
+  provider = "auto",
+  historyItems = [],
   version = 0,
   busy = false,
   scope = "",
@@ -119,33 +121,41 @@ $("dialog").onclose = () => {
 };
 $("settings").onclick = () => {
   modal(
-    '<h2>Answer settings</h2><p>Gemini can explain answers and summarize selected PDF passages. No personal API key is needed.</p><p class="muted">When enabled, your question and up to 16 matching passages go through StudyMate to Google Gemini. The PDF itself stays in your browser. Use PDF only for private documents.</p><div class="row"><button class="primary" id="enable">Enable Gemini</button><button id="off">Use PDF only</button></div>',
+    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser.</p><p id="availability">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv">NVIDIA only</button><button id="enable">Gemini only</button><button id="off">Use PDF only</button></div>',
   );
-  function setMode(active) {
-    gemini = active;
+  const status = $("availability");
+  fetch("/api/explain")
+    .then((r) => r.json())
+    .then((x) => {
+      status.textContent =
+        "Server keys · NVIDIA " +
+        (x.nvidia ? "configured" : "missing") +
+        " · Gemini " +
+        (x.gemini ? "configured" : "missing");
+    })
+    .catch(() => (status.textContent = "Could not check server keys."));
+  function setMode(choice) {
+    provider = choice;
+    ai = choice !== "local";
+    historyItems = [];
     try {
-      localStorage.setItem("study:gemini", String(active));
+      localStorage.setItem("study:provider", choice);
     } catch {}
     version++;
     notes = {};
     $("dialog").close();
-    document.querySelector(".privacy").textContent = active
-      ? "Gemini enabled"
-      : "On this device";
     if (rows.length && mode < 2) {
       const q = $("q").value;
       render(mode);
       $("q").value = q;
     }
     if (!rows.length || mode >= 2) render(mode);
-    msg(
-      active
-        ? "Gemini enabled for this tab. Selected passages will be sent to Google."
-        : "PDF-only mode enabled.",
-    );
+    msg(ai ? "Answer settings saved." : "PDF-only mode enabled.");
   }
-  $("enable").onclick = () => setMode(true);
-  $("off").onclick = () => setMode(false);
+  $("auto").onclick = () => setMode("auto");
+  $("nv").onclick = () => setMode("nvidia");
+  $("enable").onclick = () => setMode("gemini");
+  $("off").onclick = () => setMode("local");
 };
 $("add").onclick = () => $("files").click();
 $("files").onchange = (e) => {
@@ -254,8 +264,11 @@ async function add(files) {
   }
 }
 function reset(destination = 0) {
-  rows = docs.flatMap((d) => d.rows);
-  scope = docs
+  historyItems = [];
+  if (docs.every((d) => d.excluded) && docs.length) docs[0].excluded = false;
+  const selected = docs.filter((d) => !d.excluded);
+  rows = selected.flatMap((d) => d.rows);
+  scope = selected
     .map((d) => d.hash)
     .sort()
     .join("-");
@@ -269,14 +282,22 @@ function render(i) {
   mode = i;
   refs = [];
   msg("");
-  $("settings").textContent = gemini
-    ? "Gemini on · Settings"
-    : "PDF only · Settings";
-  document.querySelector(".privacy").textContent = gemini
-    ? "Gemini enabled"
+  const label = {
+    auto: "Auto AI",
+    gemini: "Gemini",
+    nvidia: "NVIDIA",
+    local: "PDF only",
+  }[provider];
+  $("settings").textContent = label + " · Settings";
+  document.querySelector(".privacy").textContent = ai
+    ? label
     : "On this device";
-  $("notice").textContent = gemini
-    ? "Gemini is on. Asking or generating notes sends your question and selected text to Google via StudyMate. Choose PDF only in Settings to keep everything local."
+  $("notice").textContent = ai
+    ? "Questions and selected text go to " +
+      (provider === "auto"
+        ? "NVIDIA when configured, with Google Gemini as backup"
+        : label) +
+      ". Choose PDF only in Settings for private study."
     : "PDF-only mode · All processing stays on this device.";
   document.querySelector("nav").innerHTML = nav
     .map(
@@ -292,16 +313,43 @@ function render(i) {
         "</button>",
     )
     .join("");
-  $("list").innerHTML = docs
-    .map(
-      (d, j) =>
-        '<div class="file"><i data-lucide="file-text"></i><span>' +
-        esc(d.name) +
-        '</span><button aria-label="Remove PDF" data-remove="' +
-        j +
-        '"><i data-lucide="x"></i></button></div>',
-    )
-    .join("");
+  $("list").innerHTML =
+    (docs.length > 1 ? "<small>Study selected PDFs</small>" : "") +
+    docs
+      .map(
+        (d, j) =>
+          '<div class="file">' +
+          (docs.length > 1
+            ? '<input type="checkbox" class="pick" aria-label="Study ' +
+              esc(d.name) +
+              '" data-index="' +
+              j +
+              '" ' +
+              (d.excluded ? "" : "checked") +
+              ">"
+            : '<i data-lucide="file-text"></i>') +
+          "<span>" +
+          esc(d.name) +
+          '</span><button aria-label="Remove PDF" data-remove="' +
+          j +
+          '"><i data-lucide="x"></i></button></div>',
+      )
+      .join("");
+  document.querySelectorAll(".pick").forEach(
+    (box) =>
+      (box.onchange = () => {
+        if (
+          busy ||
+          (!box.checked && docs.filter((d) => !d.excluded).length === 1)
+        ) {
+          box.checked = !box.checked;
+          msg("Keep at least one PDF selected.");
+          return;
+        }
+        docs[+box.dataset.index].excluded = !box.checked;
+        reset(mode);
+      }),
+  );
   const pages = docs.flatMap((d) => d.pages);
   const count = pages.filter((p) => p.read).length;
   $("coverage").innerHTML = docs.length
@@ -352,7 +400,7 @@ function render(i) {
     };
   $("hero").className = rows.length ? "compact" : "";
   $("over").textContent = rows.length
-    ? docs.length +
+    ? docs.filter((d) => !d.excluded).length +
       " PDF  /  " +
       new Set(rows.map((r) => r.file + "|" + r.page)).size +
       " READABLE PAGES"
@@ -523,7 +571,7 @@ function search(q) {
       hit = { ...r, text: r.text + " " + next.text };
       complete = true;
     }
-    if (!complete && (!gemini || matches.length < Math.ceil(keys.length / 2)))
+    if (!complete && (!ai || matches.length < Math.ceil(keys.length / 2)))
       continue;
     const score =
       matches.reduce((sum, k) => sum + scores.get(k), 0) +
@@ -562,7 +610,7 @@ function highlights() {
   }
   return [...pages.values()].map((x) => x.r);
 }
-async function explain(q, hits) {
+async function explain(q, hits, summary = false) {
   const evidence = [];
   let remaining = 12000;
   for (const hit of hits) {
@@ -578,9 +626,16 @@ async function explain(q, hits) {
     method: "POST",
     signal: AbortSignal.timeout(26000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ question: q, evidence }),
+    body: JSON.stringify({ question: q, evidence, provider, summary }),
   });
-  if (!res.ok) throw Error(res.status === 429 ? "limit" : "provider");
+  if (!res.ok)
+    throw Error(
+      res.status === 503
+        ? "missing"
+        : res.status === 429
+          ? "limit"
+          : "provider",
+    );
   const result = await res.json();
   if (
     !Array.isArray(result.ids) ||
@@ -588,7 +643,11 @@ async function explain(q, hits) {
     typeof result.answer !== "string"
   )
     throw Error();
-  return [result.answer, result.ids.map((i) => hits[i])];
+  return [
+    result.answer,
+    result.ids.map((i) => hits[i]),
+    result.provider + (result.reranked ? " · NVIDIA ranked" : ""),
+  ];
 }
 function ask(i) {
   display(
@@ -602,9 +661,42 @@ function ask(i) {
         '"><button class="primary">' +
         (i ? "Create notes" : "Find answer") +
         '</button></form><p class="muted">Ask about a topic or type “page 12” or “page 10–15”. Open a citation to check the PDF.</p>',
-    ) + '<div id="results"></div>',
+    ) + '<div id="history" class="row"></div><div id="results"></div>',
   );
-  function show({ q, hits, answer, sources = [], selection = 0 }) {
+  function show({ q, hits, answer, sources = [], selection = 0, engine = "" }) {
+    refs = [];
+    const bar = $("history");
+    bar.replaceChildren();
+    if (!i && historyItems.length > 1) {
+      const prior = document.createElement("select");
+      prior.setAttribute("aria-label", "Recent questions");
+      prior.add(new Option("Recent questions · this session", ""));
+      historyItems.forEach((item, j) => prior.add(new Option(item.q, j)));
+      prior.onchange = () => {
+        if (prior.value !== "") {
+          version++;
+          msg("");
+          show((notes[i] = historyItems[+prior.value]));
+        }
+      };
+      bar.append(prior);
+    }
+    if (!i && ai && hits.length) {
+      const follow = document.createElement("button");
+      follow.textContent = "Ask a follow-up";
+      follow.onclick = () => {
+        const input = $("q");
+        input.value = "";
+        input.focus();
+        const context = document.createElement("label");
+        context.innerHTML =
+          '<input type="checkbox" id="follow" checked> Use these passages · ' +
+          esc(q.slice(0, 65));
+        follow.replaceWith(context);
+      };
+      bar.append(follow);
+    }
+
     const pageTotal = new Set(hits.map((r) => r.file + "|" + r.page)).size;
     $("q").value = q;
     $("results").innerHTML = hits.length
@@ -612,7 +704,13 @@ function ask(i) {
         (i ? "Revision notes" : "Supporting passages") +
         "</h3>" +
         (answer
-          ? card("<b>Gemini explanation</b><p>" + esc(answer) + "</p>")
+          ? card(
+              "<b>" +
+                esc(engine) +
+                " explanation</b><p>" +
+                esc(answer) +
+                "</p>",
+            )
           : "") +
         (answer ? sources.map(cite).join("") : "") +
         '<p class="muted">' +
@@ -621,7 +719,7 @@ function ask(i) {
         pageTotal +
         (pageTotal === 1 ? " page." : " pages.") +
         (answer
-          ? " Gemini reviewed " +
+          ? " AI reviewed " +
             selection +
             (selection === 1 ? " selected passage." : " selected passages.")
           : "") +
@@ -630,7 +728,7 @@ function ask(i) {
       : card(
           "The uploaded material does not provide enough information. Try a specific term or add a relevant PDF.",
         );
-    if (gemini && hits.length > 16) {
+    if (ai && hits.length > 16) {
       const ranges = document.createElement("div");
       ranges.className = "row switcher";
       const selector = document.createElement("select");
@@ -666,6 +764,7 @@ function ask(i) {
           const [summary, used] = await explain(
             "Summarize this section using only the supplied evidence.",
             hits.slice(start, start + 16),
+            true,
           );
           note.innerHTML = summary
             ? card(
@@ -746,27 +845,54 @@ function ask(i) {
               "pdf",
             ].includes(w),
         ).length);
-    let hits = overview ? highlights() : search(q),
+    const previous = $("follow")?.checked ? notes[i] : null;
+    let engine = "";
+    let hits = previous ? previous.hits : overview ? highlights() : search(q),
       answer = "";
     msg("");
     let sources = [],
       selection = 0;
-    if (gemini && hits.length) {
-      const candidates =
-        i || overview || /^page/i.test(q)
+    if (ai && hits.length) {
+      const pool = previous
+        ? [...new Set([...previous.sources, ...hits])]
+        : hits;
+      const firstByFile = [
+        ...new Map(
+          pool
+            .slice()
+            .reverse()
+            .map((r) => [r.file, r]),
+        ).values(),
+      ].reverse();
+      const candidates = previous
+        ? pool.slice(0, 16)
+        : i || overview || /^page/i.test(q)
           ? spread(hits, 16)
-          : [...hits.slice(0, 8), ...spread(hits.slice(8), 8)];
+          : [
+              ...new Set([
+                ...firstByFile,
+                ...hits.slice(0, 8),
+                ...spread(hits.slice(8), 8),
+              ]),
+            ].slice(0, 16);
       selection = candidates.length;
-      msg("Checking evidence with Gemini…");
+      msg("Checking the selected PDF passages…");
       $("results").replaceChildren();
       try {
         const out = await explain(
-          /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
-            ? "Summarize the selected pages. Include key facts from each supplied passage."
-            : q,
+          previous
+            ? "Prior topic: " +
+                previous.q.slice(0, 110) +
+                "\nFollow-up: " +
+                q
+            : /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
+              ? "Summarize the selected pages. Include key facts from each supplied passage."
+              : q,
           candidates,
+          Boolean(i || overview),
         );
         if (v !== version) return;
+        engine = out[2];
         answer = out[0];
         sources = out[1];
         if (hits.partial) hits = sources;
@@ -775,16 +901,24 @@ function ask(i) {
         msg("");
       } catch (error) {
         if (v !== version) return;
-        if (hits.partial) hits = [];
+        if (hits.partial || previous) hits = [];
         msg(
           error.message === "limit"
-            ? "Gemini request limit reached. Try again later."
-            : "Gemini unavailable. Showing only exact PDF matches.",
+            ? "AI request limit reached. Try again later."
+            : error.message === "missing"
+              ? "Selected provider has no server key. Choose Automatic in Settings."
+              : "AI unavailable. Only exact PDF matches can be shown.",
         );
       }
     }
-    if (v === version)
-      show((notes[i] = { q, hits, answer, sources, selection }));
+    if (v === version) {
+      notes[i] = { q, hits, answer, sources, selection, engine };
+      if (!i) {
+        historyItems.unshift(notes[i]);
+        historyItems.length = Math.min(12, historyItems.length);
+      }
+      show(notes[i]);
+    }
   };
 }
 function shuffle(a) {
@@ -1172,6 +1306,12 @@ async function progress(v) {
   );
 }
 try {
-  gemini = localStorage.getItem("study:gemini") !== "false";
+  const pref = localStorage.getItem("study:provider");
+  provider = ["auto", "local", "gemini", "nvidia"].includes(pref)
+    ? pref
+    : localStorage.getItem("study:gemini") === "false"
+      ? "local"
+      : "auto";
+  ai = provider !== "local";
 } catch {}
 render(0);
