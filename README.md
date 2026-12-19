@@ -27,12 +27,12 @@ Open http://127.0.0.1:8501 and upload a PDF, such as the included **samples/Data
 
 ## Vercel web edition
 
-The web edition runs on the student's device. Deploy the repository root with the Other preset and the included vercel.json. The build installs locked npm dependencies inside web and publishes only web/dist. No hosted Python server, account registration or shared key is required.
+The web edition runs on the student's device. Deploy the repository root with the Other preset and the included vercel.json. The build installs locked npm dependencies inside web and publishes only web/dist. PDF-only study works without a server key. Optional AI explanations use a Vercel function.
 
 1. Run `npm ci --prefix web` followed by `npm run build --prefix web` using Node 24.
 2. Run `python -m http.server 8198 --directory web/dist` and open http://localhost:8198 in a recent Chromium browser.
 3. Upload text PDFs. Click a citation to inspect the original page. Open Revision to export excerpts, Quiz to record a score, Flashcards to practise recall and Progress to retry a weak topic.
-4. Optional Gemini explanations use a student-supplied key entered under AI settings. It is kept in tab memory. Questions and selected passages go directly to Google when enabled. Use a restricted key with a quota. AI responses require valid citation indices and a vocabulary check, which cannot prove semantic correctness.
+4. Choose AI settings and Enable Gemini. Set GEMINI_API_KEY as a sensitive production variable on Vercel and redeploy after changes. Only selected text and questions go to the same-origin API and Google. The server checks citation indices and numbers. This cannot guarantee semantic accuracy. Per-instance throttling is best effort. Configure provider quotas to cap usage. Static local testing alone does not serve the API.
 
 PDF.js reads up to five PDFs (12 MB each, 24 MB total, 250 pages per file). Document bytes stay in memory. Local search matches terms in sentences. SQLite via sql.js calculates topic statistics from up to 100 quiz attempts saved in local storage per set of file contents. Reopen the same PDFs in the same browser profile. Clearing site data removes history. There is no account or cross-device sync. Avoid shared profiles and confidential material.
 
