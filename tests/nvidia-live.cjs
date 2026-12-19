@@ -1,0 +1,38 @@
+// Internal preview only. Report status codes and boolean checks, never credentials or content.
+if (process.env.VERCEL_ENV === "preview" && process.env.NVIDIA_INTERNAL_EVALUATION === "true") {
+  const handler = require("../api/explain.js");
+  const send = global.fetch;
+  global.fetch = async (url, options) => {
+    const endpoint = url.endsWith("reranking") ? "rank" : "chat";
+    try {
+      const res = await send(url, options);
+      console.log("StudyMate probe", endpoint, res.status);
+      return res;
+    } catch (error) {
+      console.log("StudyMate probe", endpoint, error.name === "TimeoutError" ? "timeout" : "network error");
+      throw error;
+    }
+  };
+  async function run() {
+    const host = "study.test";
+    const req = {
+      method: "POST",
+      headers: { host, origin: "https://" + host, "content-type": "application/json" },
+      body: {
+        provider: "nvidia",
+        question: "How many specimens did the Iris team record?",
+        evidence: ["The Cedar team recorded 12 specimens.", "The Iris team recorded 37 specimens."]
+      }
+    };
+    const res = {
+      setHeader() {},
+      status(code) { this.code = code; return this; },
+      json(result) {
+        console.log("StudyMate probe handler", this.code, "ranked", result.reranked === true,
+          "answer", /\b37\b/.test(result.answer || ""), "citation", JSON.stringify(result.ids) === "[1]");
+      }
+    };
+    await handler(req, res);
+  }
+  run().catch(() => console.log("StudyMate probe failed"));
+}
