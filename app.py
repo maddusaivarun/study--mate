@@ -10,6 +10,7 @@ from dotenv import load_dotenv
 from study import (
     Index,
     cards,
+    matches_answer,
     extract,
     generate,
     highlights,
@@ -255,7 +256,7 @@ if mode in ("Ask", "Revision"):
         )
 elif mode in ("Quiz", "Flashcards"):
     quiz = mode == "Quiz"
-    st.subheader("Complete the missing term" if quiz else "Recall before you reveal")
+    st.subheader("Test your understanding" if quiz else "Recall before you reveal")
     focus = st.text_input(
         "Topic filter", placeholder="All topics", max_chars=70, key="focus"
     )
@@ -287,7 +288,7 @@ elif mode in ("Quiz", "Flashcards"):
             st.info("No suitable sentences. Broaden the topic or try short answers.")
     if quiz and s.get("quiz"):
         st.caption(
-            f"{len(s.quiz)} questions available for this round. Use the original PDF term for typed answers."
+            f"{len(s.quiz)} questions available for this round. Answer briefly using the name or concept in your notes."
         )
         if s.result is None:
             with st.form(s.uid):
@@ -298,14 +299,14 @@ elif mode in ("Quiz", "Flashcards"):
                     responses.append(
                         st.radio("Choose one", x["options"], index=None, key=k)
                         if x["mc"]
-                        else st.text_input("Missing term", key=k)
+                        else st.text_input("Your answer", key=k)
                     )
                 if st.form_submit_button("Check answers", type="primary"):
                     if not all(v and v.strip() for v in responses):
                         st.warning("Answer each question before submitting.")
                     else:
                         grades = [
-                            (x["topic"], v.strip().casefold() == x["answer"].casefold())
+                            (x["topic"], matches_answer(v, x["answer"]))
                             for x, v in zip(s.quiz, responses)
                         ]
                         save(s.uid, grades)
@@ -321,19 +322,21 @@ elif mode in ("Quiz", "Flashcards"):
                         + "   /   Answer: "
                         + x["answer"]
                     )
-                    st.caption("Why this term fits")
+                    st.text(x["prompt"])
+                    st.caption("Explanation from your notes")
                     cite(x["source"])
     if not quiz and s.get("deck"):
         i = s.position
         x = s.deck[i]
         with st.container(border=True):
             st.caption(f"CARD {i + 1} OF {len(s.deck)}")
-            st.text(x["prompt"])
+            st.text(x["flash"])
             if st.button("Hide answer" if s.reveal else "Reveal answer"):
                 s.reveal = not s.reveal
                 st.rerun()
             if s.reveal:
-                st.text(x["answer"])
+                if x["flash"] == x["prompt"]:
+                    st.text(x["answer"])
                 cite(x["source"])
         a, b = st.columns(2)
         if a.button("Previous", disabled=i == 0):

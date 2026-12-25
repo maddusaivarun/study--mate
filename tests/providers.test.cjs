@@ -10,6 +10,7 @@ async function request(
   summary = false,
   method = "POST",
   origin = "https://app.test",
+  activity,
 ) {
   const res = {
     setHeader() {},
@@ -33,6 +34,7 @@ async function request(
       },
       body: {
         question: "What count?",
+        activity,
         evidence: ["June had 1 item.", "July had 5 items."],
         provider,
         summary,
@@ -87,13 +89,22 @@ test("reranker failure preserves original evidence", async () => {
   assert.equal((await request()).body.reranked, false);
   const models = [];
   global.fetch = async (url, opts) => {
-    if (!url.endsWith("/reranking")) return nv("5 items", [process.env.NVIDIA_RERANK_URL ? 1 : 0]);
+    if (!url.endsWith("/reranking"))
+      return nv("5 items", [process.env.NVIDIA_RERANK_URL ? 1 : 0]);
     models.push(JSON.parse(opts.body).model);
     if (url.includes("8b")) return { status: 400 };
-    return ok({ rankings: [{ index: 1, logit: 4 }, { index: 0, logit: 0 }] });
+    return ok({
+      rankings: [
+        { index: 1, logit: 4 },
+        { index: 0, logit: 0 },
+      ],
+    });
   };
   assert.deepEqual((await request("nvidia")).body.ids, [1]);
-  assert.deepEqual(models, ["nvidia/nemotron-3.5-rerank-8b", "nvidia/nemotron-3.5-rerank-1b"]);
+  assert.deepEqual(models, [
+    "nvidia/nemotron-3.5-rerank-8b",
+    "nvidia/nemotron-3.5-rerank-1b",
+  ]);
   const previous = global.fetch;
   global.fetch = async (url, opts) => {
     if (url.includes("8b")) throw new DOMException("timeout", "TimeoutError");
@@ -154,4 +165,52 @@ test("production ignores evaluation credentials and requires a licensed URL", as
   };
   assert.equal((await request()).code, 200);
   assert.deepEqual(calls, [process.env.NVIDIA_CHAT_URL]);
+});
+
+test("quiz and flashcard requests use the selected model and enforce source spans", async () => {
+  const result = {
+    items: [
+      {
+        id: 0,
+        prompt: "How many items did June have?",
+        answer: "1",
+        options: ["2", "3", "4"],
+      },
+      { id: 2, prompt: "How many items did June have?", answer: "1" },
+      { id: 1, prompt: "How many items were lost?", answer: "300" },
+      { id: 0, prompt: "June had ____ items?", answer: "1" },
+    ],
+  };
+  global.fetch = async (url, opts) => {
+    assert.ok(!url.includes("reranking"));
+    assert.match(opts.body, /exam practice/);
+    return url.includes("googleapis")
+      ? ok({
+          candidates: [
+            { content: { parts: [{ text: JSON.stringify(result) }] } },
+          ],
+        })
+      : ok({ choices: [{ message: { content: JSON.stringify(result) } }] });
+  };
+  for (const provider of ["gemini", "nvidia"]) {
+    for (const kind of ["quiz", "flashcards"]) {
+      const res = await request(provider, false, "POST", "https://app.test", {
+        kind,
+        count: 3,
+      });
+      assert.equal(res.code, 200);
+      assert.equal(res.body.items.length, 1);
+      assert.equal(res.body.items[0].options.length, kind === "quiz" ? 4 : 1);
+      assert.equal(res.body.items[0].id, 0);
+    }
+  }
+  assert.equal(
+    (
+      await request("auto", false, "POST", "https://app.test", {
+        kind: "quiz",
+        count: 99,
+      })
+    ).code,
+    400,
+  );
 });

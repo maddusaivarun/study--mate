@@ -8,7 +8,6 @@ import re
 import sqlite3
 import subprocess
 import sys
-from collections import Counter
 from contextlib import closing
 from pathlib import Path
 from threading import BoundedSemaphore
@@ -254,70 +253,60 @@ def highlights(rows):
     return list(result.values())
 
 
+_rules = json.loads(Path(__file__).with_name("practice.json").read_text(encoding="utf8"))
+
+
+def recall(text):
+    fact = re.sub(r"^(?:[-•]|\d+[.)])\s*", "", text).rstrip(".!")
+    if len(fact) > 380 or "?" in fact or "__" in fact:
+        return
+    for pattern, quiz, flash, category, *index in _rules:
+        match = re.fullmatch(pattern, fact, re.I)
+        if not match:
+            continue
+        parts = [fact, *match.groups()]
+        parts[1] = re.sub(r"^(?:a|an|the)\s+", "", parts[1], flags=re.I)
+        answer = parts[index[0] if index else 1].strip()
+        if not answer or len(answer.split()) > 8 or len(answer) > 100:
+            continue
+        if answer.lower() in {"it", "they", "this", "that", "these", "we", "there", "he", "she"}:
+            continue
+        prompt = quiz.format(*parts)
+        if re.search(r"\b" + re.escape(answer) + r"\b", prompt, re.I):
+            continue
+        return prompt, flash.format(*parts), answer, category
+
+
+def matches_answer(value, expected):
+    def clean(text):
+        return re.sub(r"^(?:the|an|a) ", "", " ".join(text.casefold().split()).rstrip(".!"))
+    return clean(value) == clean(expected)
+
+
 def cards(rows, topic="", seed=0):
     rng = random.Random(seed)
-    pool = []
-    seen = set()
+    pool, seen = [], set()
     if topic.strip() and not terms(topic):
         return []
     for p in rows:
-        counts = Counter(
-            w.lower() for w in re.findall(r"\b[A-Za-z]{3,}\b", p.text) if terms(w)
-        )
-        common = counts.most_common(1)
-        for s in sentences(p):
-            tokens = re.findall(r"\b[A-Za-z][A-Za-z0-9-]*\b", s)
-            if len(tokens) < 5 or len(s) > 380 or s in seen:
+        for sentence in sentences(p):
+            item = recall(sentence)
+            if not item:
                 continue
-            seen.add(s)
-            candidates = [
-                w
-                for w in tokens
-                if len(w) >= 3
-                and terms(w)
-                and w.lower()
-                not in (
-                    "following",
-                    "called",
-                    "known",
-                    "using",
-                    "used",
-                    "based",
-                    "means",
-                    "given",
-                    "chapter",
-                    "page",
-                )
-            ]
-            if not candidates:
+            prompt, flash, answer, category = item
+            if prompt.lower() in seen:
                 continue
-            key = candidates[0]
-            answer = next((w for w in candidates if w.isupper() and len(w) > 2), key)
-            prompt = re.sub(
-                r"\b" + re.escape(answer) + r"\b", "____", s, flags=re.IGNORECASE
-            )
-            pool.append(
-                {
-                    "prompt": prompt,
-                    "answer": answer,
-                    "topic": topic.strip().lower()
-                    or (
-                        common[0][0]
-                        if common
-                        and common[0][1] >= 2
-                        and common[0][0] in s.lower().split()
-                        else key.lower()
-                    ),
-                    "source": Passage(p.file, p.page, s),
-                }
-            )
+            seen.add(prompt.lower())
+            pool.append(dict(prompt=prompt, flash=flash, answer=answer, category=category,
+                             topic=topic.strip().lower() or answer.lower(),
+                             source=Passage(p.file, p.page, sentence)))
     rng.shuffle(pool)
     result = []
     for item in pool:
         if topic and not terms(topic) <= terms(item["source"].text):
             continue
         options = {item["answer"].lower(): item["answer"]}
-        for other in pool:
+        for other in sorted(pool, key=lambda x: x["category"] != item["category"]):
             w = other["answer"]
             if w.lower() not in item["source"].text.lower():
                 options.setdefault(w.lower(), w)

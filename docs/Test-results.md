@@ -1,14 +1,14 @@
 # Verification • 25 December 2026
 
-All 38 automated tests and four local Chromium workflows passed. The PDF fixture and controlled provider responses make these checks repeatable without production credentials.
+All 39 automated tests and four local Chromium workflows passed. The PDF fixture and controlled provider responses make these checks repeatable without production credentials.
 
 | Run | Result | Coverage |
 | --- | --- | --- |
 | Python pytest | 31 passed | Page references, missing evidence, corrupt PDFs, quizzes, history, isolation, local embeddings and evidence below rank 24 |
-| Node provider tests | 7 passed | Provider configuration, responses and error handling |
+| Node provider tests | 8 passed | Provider configuration, quiz and flashcard generation, source validation and error handling |
 | web_flow.py | Passed | Source page, unsupported topic, revision export, mixed quiz, cards, topic retry, saved progress and switching to the project report |
 | coverage_flow.py | Passed | 390 px viewport, 24 of 24 readable pages including OCR on page 18, practice from page 24, missed cards, retry, trend and storage error |
-| notebook_flow.py | Passed | Source selection, follow-up context, question history and citations using a controlled provider |
+| notebook_flow.py | Passed | Source selection, follow-up context, question history , citations and practice using a controlled provider |
 | browser_flow.py | Passed | Streamlit in hosted mode, upload through progress, reload and a second browser profile |
 
 ## Reproduce

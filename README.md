@@ -12,7 +12,7 @@ StudyMate helps students find answers in their own PDFs, check the original page
 
 Upload [Data Structures.pdf](samples/Data%20Structures.pdf) and ask **What is a stack?** Open the page 1 citation to check the definition. Ask about photosynthesis to see how the app handles a question outside the notes.
 
-Use **Revision** to export passages with page references. **Quiz** and **Flashcards** hide a term from a sentence for recall practice. Choose **Quiz me on this** or **Make flashcards** on a result to practise the passages you just read. **Progress** charts your last eight attempts, flags topics below 70% accuracy and offers **Study missed cards** for unresolved mistakes.
+Use **Revision** to export passages with page references. **Quiz** asks multiple-choice and short-answer questions. **Flashcards** present a complete question before revealing the answer and source page. Online practice uses the provider selected in Settings. If the provider fails, local rules build questions from supported sentence patterns. Short answers use phrase matching and may reject synonyms. Choose **Quiz me on this** or **Make flashcards** on a result to practise the passages you just read. **Progress** charts your last eight attempts, flags topics below 70% accuracy and offers **Study missed cards** for unresolved mistakes.
 
 ## Web app
 

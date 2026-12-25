@@ -1,3 +1,4 @@
+const practice = require("../practice.cjs");
 // No PDFs, prompts or provider responses are logged. These counters are per instance.
 const buckets = new Map();
 function limited(id, max) {
@@ -66,10 +67,11 @@ async function nvidia(url, body, ms) {
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
-async function nemotron(question, evidence, summary, backup) {
+async function nemotron(question, evidence, summary, backup, activity) {
   let order = evidence.map((_, i) => i),
     reranked = false;
   if (
+    !activity &&
     !summary &&
     order.length > 1 &&
     (process.env.NVIDIA_RERANK_URL || !process.env.NVIDIA_CHAT_URL)
@@ -81,7 +83,8 @@ async function nemotron(question, evidence, summary, backup) {
       const rank = (size, ms) => {
         const model = "nvidia/nemotron-3.5-rerank-" + size;
         return nvidia(
-          custom || "https://ai.api.nvidia.com/v1/retrieval/" + model + "/reranking",
+          custom ||
+            "https://ai.api.nvidia.com/v1/retrieval/" + model + "/reranking",
           {
             model,
             query: { text: question },
@@ -91,7 +94,9 @@ async function nemotron(question, evidence, summary, backup) {
           ms,
         );
       };
-      const allowRetry = !custom && process.env.VERCEL_ENV === "preview" &&
+      const allowRetry =
+        !custom &&
+        process.env.VERCEL_ENV === "preview" &&
         process.env.NVIDIA_INTERNAL_EVALUATION === "true";
       const firstBudget = allowRetry ? Math.floor(budget * 0.5) : budget;
       const { rankings } = await rank("8b", firstBudget).catch((error) => {
@@ -99,9 +104,11 @@ async function nemotron(question, evidence, summary, backup) {
         // Keep custom endpoints isolated and share one time budget across attempts.
         if (
           !allowRetry ||
-          (error.name !== "TimeoutError" && !["400", "404", "503"].includes(error.message)) ||
+          (error.name !== "TimeoutError" &&
+            !["400", "404", "503"].includes(error.message)) ||
           remaining < 1000
-        ) throw error;
+        )
+          throw error;
         return rank("1b", remaining);
       });
       if (
@@ -129,15 +136,16 @@ async function nemotron(question, evidence, summary, backup) {
     {
       model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
       temperature: 0.1,
-      max_tokens: 1400,
+      max_tokens: activity ? 3200 : 1400,
       stream: false,
       chat_template_kwargs: { enable_thinking: false },
       messages: [
         {
           role: "system",
-          content:
-            instruction +
-            ' Output only one JSON object, e.g. {"answer":"...","ids":[0]}. Do not include indices in the answer.',
+          content: activity
+            ? practice.instruction
+            : instruction +
+              ' Output only one JSON object, e.g. {"answer":"...","ids":[0]}. Do not include indices in the answer.',
         },
         {
           role: "user",
@@ -151,6 +159,14 @@ async function nemotron(question, evidence, summary, backup) {
     .trim()
     .replace(/^```(?:json)?\s*/i, "")
     .replace(/\s*```$/, "");
+  if (activity)
+    return practice.validatePractice(
+      JSON.parse(content),
+      passages,
+      activity.kind,
+      activity.count,
+      "NVIDIA Nemotron",
+    );
   const result = validate(JSON.parse(content), passages, "NVIDIA Nemotron");
   return { ...result, ids: result.ids.map((i) => order[i]), reranked };
 }
@@ -170,11 +186,23 @@ module.exports = async function handler(req, res) {
   )
     return fail(403, "origin");
   const {
-    question,
+    question: input,
+    activity,
     evidence,
     provider = "auto",
     summary = false,
   } = req.body || {};
+  if (
+    activity !== undefined &&
+    (!["quiz", "flashcards"].includes(activity?.kind) ||
+      !Number.isInteger(activity.count) ||
+      activity.count < 1 ||
+      activity.count > 10)
+  )
+    return fail(400, "activity");
+  const question = activity
+    ? "Create " + activity.count + " " + activity.kind + " items."
+    : input;
   if (
     !["auto", "gemini", "nvidia"].includes(provider) ||
     typeof summary !== "boolean" ||
@@ -202,27 +230,31 @@ module.exports = async function handler(req, res) {
     try {
       return res
         .status(200)
-        .json(await nemotron(question, evidence, summary, !!token));
+        .json(await nemotron(question, evidence, summary, !!token, activity));
     } catch (error) {
       if (!token)
         return fail(error.message === "429" ? 429 : 502, "unavailable");
     }
   }
   const payload = JSON.stringify({
-    systemInstruction: { parts: [{ text: instruction }] },
+    systemInstruction: {
+      parts: [{ text: activity ? practice.instruction : instruction }],
+    },
     contents: [{ parts: [{ text: JSON.stringify({ question, evidence }) }] }],
     generationConfig: {
       temperature: 0.1,
-      maxOutputTokens: 1024,
+      maxOutputTokens: activity ? 3600 : 1024,
       responseMimeType: "application/json",
-      responseSchema: {
-        type: "OBJECT",
-        properties: {
-          answer: { type: "STRING" },
-          ids: { type: "ARRAY", items: { type: "INTEGER" } },
-        },
-        required: ["answer", "ids"],
-      },
+      responseSchema: activity
+        ? undefined
+        : {
+            type: "OBJECT",
+            properties: {
+              answer: { type: "STRING" },
+              ids: { type: "ARRAY", items: { type: "INTEGER" } },
+            },
+            required: ["answer", "ids"],
+          },
     },
   });
   try {
@@ -259,6 +291,18 @@ module.exports = async function handler(req, res) {
           .map((p) => p.text)
           .join(""),
       );
+      if (activity)
+        return res
+          .status(200)
+          .json(
+            practice.validatePractice(
+              result,
+              evidence,
+              activity.kind,
+              activity.count,
+              "Gemini",
+            ),
+          );
       return res.status(200).json(validate(result, evidence, "Gemini"));
     }
     return fail(502, "model");
