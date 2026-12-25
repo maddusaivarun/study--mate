@@ -3,7 +3,7 @@ if (process.env.VERCEL_ENV === "preview" && process.env.NVIDIA_INTERNAL_EVALUATI
   const handler = require("../api/explain.js");
   const send = global.fetch;
   global.fetch = async (url, options) => {
-    const endpoint = url.includes("googleapis.com") ? "Gemini" : url.endsWith("reranking") ? "rank" : "chat";
+    const endpoint = url.includes("googleapis.com") ? "Gemini" : url.endsWith("reranking") ? (url.includes("8b/") ? "rank-8b" : "rank-1b") : "chat";
     try {
       const res = await send(url, options);
       console.log("StudyMate probe", endpoint, res.status);

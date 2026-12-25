@@ -85,6 +85,18 @@ test("reranker failure preserves original evidence", async () => {
   global.fetch = async (url) =>
     url.includes("reranking") ? { status: 503 } : nv("1 item", [0]);
   assert.equal((await request()).body.reranked, false);
+  const models = [];
+  global.fetch = async (url, opts) => {
+    if (!url.endsWith("/reranking")) return nv("5 items", [process.env.NVIDIA_RERANK_URL ? 1 : 0]);
+    models.push(JSON.parse(opts.body).model);
+    if (url.includes("8b")) return { status: 400 };
+    return ok({ rankings: [{ index: 1, logit: 4 }, { index: 0, logit: 0 }] });
+  };
+  assert.deepEqual((await request("nvidia")).body.ids, [1]);
+  assert.deepEqual(models, ["nvidia/nemotron-3.5-rerank-8b", "nvidia/nemotron-3.5-rerank-1b"]);
+  process.env.NVIDIA_RERANK_URL = "https://example.test/8b/reranking";
+  assert.equal((await request("nvidia")).body.reranked, false);
+  assert.equal(models.length, 3);
 });
 test("invalid citations, unsupported numbers and invalid JSON fail closed in NVIDIA-only mode", async () => {
   for (const data of [nv("1", [4]), nv("7", [0]), ok({ choices: [] })]) {

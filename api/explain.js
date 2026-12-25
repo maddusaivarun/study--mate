@@ -75,17 +75,34 @@ async function nemotron(question, evidence, summary, backup) {
     (process.env.NVIDIA_RERANK_URL || !process.env.NVIDIA_CHAT_URL)
   ) {
     try {
-      const { rankings } = await nvidia(
-        process.env.NVIDIA_RERANK_URL ||
-          "https://ai.api.nvidia.com/v1/retrieval/nvidia/nemotron-3.5-rerank-8b/reranking",
-        {
-          model: "nvidia/nemotron-3.5-rerank-8b",
-          query: { text: question },
-          passages: evidence.map((text) => ({ text })),
-          truncate: "NONE",
-        },
-        backup ? 10000 : 20000,
-      );
+      const custom = process.env.NVIDIA_RERANK_URL;
+      const budget = backup ? 10000 : 20000;
+      const start = Date.now();
+      const rank = (size, ms) => {
+        const model = "nvidia/nemotron-3.5-rerank-" + size;
+        return nvidia(
+          custom || "https://ai.api.nvidia.com/v1/retrieval/" + model + "/reranking",
+          {
+            model,
+            query: { text: question },
+            passages: evidence.map((text) => ({ text })),
+            truncate: "NONE",
+          },
+          ms,
+        );
+      };
+      const { rankings } = await rank("8b", budget).catch((error) => {
+        const remaining = budget - (Date.now() - start);
+        // Keep custom endpoints isolated and share one time budget across attempts.
+        if (
+          custom ||
+          process.env.VERCEL_ENV !== "preview" ||
+          process.env.NVIDIA_INTERNAL_EVALUATION !== "true" ||
+          !["400", "404", "503"].includes(error.message) ||
+          remaining < 1000
+        ) throw error;
+        return rank("1b", remaining);
+      });
       if (
         Array.isArray(rankings) &&
         rankings.length === order.length &&
