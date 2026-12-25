@@ -94,6 +94,14 @@ test("reranker failure preserves original evidence", async () => {
   };
   assert.deepEqual((await request("nvidia")).body.ids, [1]);
   assert.deepEqual(models, ["nvidia/nemotron-3.5-rerank-8b", "nvidia/nemotron-3.5-rerank-1b"]);
+  const previous = global.fetch;
+  global.fetch = async (url, opts) => {
+    if (url.includes("8b")) throw new DOMException("timeout", "TimeoutError");
+    return previous(url, opts);
+  };
+  assert.equal((await request("nvidia")).body.reranked, true);
+  global.fetch = previous;
+  models.pop();
   process.env.NVIDIA_RERANK_URL = "https://example.test/8b/reranking";
   assert.equal((await request("nvidia")).body.reranked, false);
   assert.equal(models.length, 3);

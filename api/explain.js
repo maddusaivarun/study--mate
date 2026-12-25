@@ -91,14 +91,15 @@ async function nemotron(question, evidence, summary, backup) {
           ms,
         );
       };
-      const { rankings } = await rank("8b", budget).catch((error) => {
+      const allowRetry = !custom && process.env.VERCEL_ENV === "preview" &&
+        process.env.NVIDIA_INTERNAL_EVALUATION === "true";
+      const firstBudget = allowRetry ? Math.floor(budget * 0.5) : budget;
+      const { rankings } = await rank("8b", firstBudget).catch((error) => {
         const remaining = budget - (Date.now() - start);
         // Keep custom endpoints isolated and share one time budget across attempts.
         if (
-          custom ||
-          process.env.VERCEL_ENV !== "preview" ||
-          process.env.NVIDIA_INTERNAL_EVALUATION !== "true" ||
-          !["400", "404", "503"].includes(error.message) ||
+          !allowRetry ||
+          (error.name !== "TimeoutError" && !["400", "404", "503"].includes(error.message)) ||
           remaining < 1000
         ) throw error;
         return rank("1b", remaining);
