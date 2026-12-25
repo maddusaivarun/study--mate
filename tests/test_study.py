@@ -157,3 +157,32 @@ def test_session_credentials(monkeypatch):
     monkeypatch.setattr("requests.post", post)
     generate("stack", rows, "Ask", api_key="session-test")
     assert post.call_args.kwargs["headers"]["x-goog-api-key"] == "session-test"
+
+
+def test_local_latent_embeddings_and_faiss():
+    import numpy as np
+
+    index = Index(rows)
+    assert index.projection is not None
+    vector = index.encode(["stack"])
+    assert index.db.d == vector.shape[1] > len(index.encoder.vocabulary_)
+    assert np.isclose(np.linalg.norm(vector), 1)
+    assert index.search("stack")[0].page == 1
+
+
+def test_repeated_fact_preserves_each_source():
+    fact = "A queue follows the FIFO principle."
+    passages = [Passage(name, 1, fact) for name in ["A.pdf", "B.pdf"]]
+    assert {r.file for r in Index(passages).search("queue")} == {"A.pdf", "B.pdf"}
+
+
+def test_evidence_beyond_first_24_candidates():
+    passages = [Passage("notes.pdf", n, "Copper conducts heat. Amber is yellow.")
+                for n in range(1, 35)]
+    passages.append(Passage("notes.pdf", 35, "Copper and amber are different materials."))
+    index = Index(passages)
+    class FixedOrder:
+        def search(self, vector, k):
+            return None, [list(range(k))]
+    index.db = FixedOrder()
+    assert index.search("copper amber") == [passages[-1]]

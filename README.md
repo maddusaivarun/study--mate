@@ -12,7 +12,7 @@ StudyMate helps students find answers in their own PDFs, check the original page
 
 Upload [Data Structures.pdf](samples/Data%20Structures.pdf) and ask **What is a stack?** Open the page 1 citation to check the definition. Ask about photosynthesis to see how the app handles a question outside the notes.
 
-Use **Revision** to export passages with page references. **Quiz** and **Flashcards** hide a term from a sentence for recall practice. **Progress** shows missed questions and flags topics below 70% accuracy.
+Use **Revision** to export passages with page references. **Quiz** and **Flashcards** hide a term from a sentence for recall practice. Choose **Quiz me on this** or **Make flashcards** on a result to practise the passages you just read. **Progress** charts your last eight attempts, flags topics below 70% accuracy and offers **Study missed cards** for unresolved mistakes.
 
 ## Web app
 
@@ -40,7 +40,7 @@ Deploy the repository root using the Other preset and the included `vercel.json`
 
 ## Python app
 
-The Streamlit edition uses PyMuPDF for extraction, TF-IDF and FAISS for retrieval, and SQLite for local scores. Scanned PDFs need text recognition before upload in this edition.
+The Streamlit edition uses PyMuPDF for extraction, TF-IDF with locally learned LSA embeddings and FAISS for retrieval, and SQLite for local scores. The search checks ranked passages across the index until it finds eight supporting sentences or runs out of candidates. Very small inputs use TF-IDF alone. Scanned PDFs need text recognition before upload in this edition.
 
 On Windows, run **Start-StudyMate.bat**. On macOS or Linux, run these commands from the project folder.
 

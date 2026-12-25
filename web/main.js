@@ -124,7 +124,9 @@ $("settings").onclick = () => {
     '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability" role="status">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv" disabled>NVIDIA only</button><button id="enable" disabled>Gemini only</button><button id="off">Use PDF only</button></div>',
   );
   const status = $("availability");
-  const nv = $("nv"), google = $("enable"), auto = $("auto");
+  const nv = $("nv"),
+    google = $("enable"),
+    auto = $("auto");
   fetch("/api/explain", { signal: AbortSignal.timeout(6000) })
     .then((r) => {
       if (!r.ok) throw Error();
@@ -136,16 +138,18 @@ $("settings").onclick = () => {
       nv.disabled = !x.nvidia;
       google.disabled = !x.gemini;
       auto.disabled = !x.nvidia && !x.gemini;
-      status.textContent = x.nvidia && x.gemini
-        ? "Available here · NVIDIA and Gemini"
-        : x.gemini
-          ? "Gemini is available here. NVIDIA is limited to the private evaluation."
-          : x.nvidia
-            ? "NVIDIA is available here. Gemini is unavailable."
-            : "No AI service configured. Use PDF only.";
+      status.textContent =
+        x.nvidia && x.gemini
+          ? "Available here · NVIDIA and Gemini"
+          : x.gemini
+            ? "Gemini is available here. NVIDIA is limited to the private evaluation."
+            : x.nvidia
+              ? "NVIDIA is available here. Gemini is unavailable."
+              : "No AI service configured. Use PDF only.";
     })
     .catch(() => {
-      status.textContent = "Could not check AI services. Retry Settings or use PDF only.";
+      status.textContent =
+        "Could not check AI services. Retry Settings or use PDF only.";
     });
   function setMode(choice) {
     provider = choice;
@@ -580,7 +584,7 @@ function search(q) {
       next.page === r.page &&
       keys.every((k) => r.keys.has(k) || next.keys.has(k))
     ) {
-      hit = { ...r, text: r.text + " " + next.text };
+      hit = { ...r, parts: [r, next], text: r.text + " " + next.text };
       complete = true;
     }
     if (!complete && (!ai || matches.length < Math.ceil(keys.length / 2)))
@@ -740,6 +744,16 @@ function ask(i) {
       : card(
           "The uploaded material does not provide enough information. Try a specific term or add a relevant PDF.",
         );
+    if (hits.length) {
+      const chosen = !i && sources.length ? sources : hits;
+      const tools = document.createElement("div");
+      tools.className = "row switcher study-tools";
+      tools.innerHTML =
+        '<button id="quickQuiz">Quiz me on this</button><button id="quickDeck">Make flashcards</button>';
+      $("passages").before(tools);
+      $("quickQuiz").onclick = () => practiceEvidence(chosen, true);
+      $("quickDeck").onclick = () => practiceEvidence(chosen, false);
+    }
     if (ai && hits.length > 16) {
       const ranges = document.createElement("div");
       ranges.className = "row switcher";
@@ -938,16 +952,45 @@ function shuffle(a) {
   }
   return a;
 }
-function cards(topic) {
+function maskTerm(text, answer) {
+  if (!/^[\p{L}][\p{L}\p{N}-]*$/u.test(answer)) return text;
+  return text.replace(
+    new RegExp("(?<![\\p{L}\\p{N}])" + answer + "(?![\\p{L}\\p{N}])", "giu"),
+    "____",
+  );
+}
+// A search result can join two adjacent chunks. Keep original row references
+// so answers still map to the correct file, page and saved quiz attempt.
+function practiceEvidence(passages, asQuiz) {
+  const relevant = [...new Set(passages.flatMap((r) => r.parts || [r]))];
+  const batch = cards("", relevant).slice(0, asQuiz ? 5 : 30);
+  if (!batch.length)
+    return msg(
+      "These passages are too short for practice. Try a wider page range.",
+    );
+  if (asQuiz) {
+    batch.forEach((x, j) => (x.mc = x.options.length > 1 && j % 2 === 0));
+    quiz = { batch };
+  } else deck = { batch, pos: 0, open: false };
+  render(asQuiz ? 2 : 3);
+  msg(
+    "Practising the selected passages · " +
+      batch.length +
+      (asQuiz ? " question" : " flashcard") +
+      (batch.length === 1 ? "" : "s"),
+  );
+}
+function cards(topic, scopeRows = rows) {
   const all = [],
     seen = new Set(),
     keys = terms(topic);
-  for (const r of rows) {
+  for (const r of scopeRows) {
     if (seen.has(r.text) || words(r.text).length < 3) continue;
     seen.add(r.text);
     const candidates = (r.text.match(/[\p{L}][\p{L}\p{N}-]*/gu) || []).filter(
       (w) =>
-        w.length > 2 && w.length <= 100 &&
+        w.length > 2 &&
+        w.length <= 100 &&
         !stop.has(w.toLowerCase()) &&
         !/^(chapter|unit|used|using|known|called|page|following|example)$/i.test(
           w,
@@ -956,13 +999,7 @@ function cards(topic) {
     if (!candidates.length) continue;
     const answer =
       candidates.find((w) => /^[A-Z]{3,}$/.test(w)) || candidates[0];
-    const prompt = r.text.replace(
-      new RegExp(
-        "(?<![\\\\p{L}\\\\p{N}])" + answer + "(?![\\\\p{L}\\\\p{N}])",
-        "giu",
-      ),
-      "____",
-    );
+    const prompt = maskTerm(r.text, answer);
     if (!prompt.includes("____")) continue;
     all.push({
       r,
@@ -1204,7 +1241,8 @@ function save(grades) {
   }
 }
 async function progress(v) {
-  const data = history().flat();
+  const attempts = history().filter((a) => a.length);
+  const data = attempts.flat();
   if (!data.length)
     return display(
       card(
@@ -1244,6 +1282,29 @@ async function progress(v) {
     }
     stats = [...sums.values()].sort((a, b) => a[1] / a[2] - b[1] / b[2]);
   }
+  const recent = attempts.slice(-8);
+  const trend = recent
+    .map((attempt, index) => {
+      const correct = attempt.filter((g) => g[1]).length;
+      const percent = Math.round((100 * correct) / attempt.length);
+      const number = attempts.length - recent.length + index + 1;
+      return (
+        '<div class="attempt" aria-label="Attempt ' +
+        number +
+        ", " +
+        correct +
+        " of " +
+        attempt.length +
+        ' correct"><strong>' +
+        percent +
+        '%</strong><div class="track"><div style="height:' +
+        percent +
+        '%"></div></div><small>#' +
+        number +
+        "</small></div>"
+      );
+    })
+    .join("");
   const right = data.filter((g) => g[1]).length;
   display(
     '<div class="grid">' +
@@ -1257,6 +1318,11 @@ async function progress(v) {
         )
         .join("") +
       "</div>" +
+      card(
+        '<h3>Recent attempts</h3><div class="trend">' +
+          trend +
+          '</div><p class="muted">Most recent quizzes, oldest first. Each bar shows one quiz score.</p>',
+      ) +
       (mistakes.size
         ? '<section class="misses"><h3>Review mistakes</h3>' +
           Array.from(mistakes.values())
@@ -1272,7 +1338,7 @@ async function progress(v) {
               ),
             )
             .join("") +
-          '<button id="retry">Retry missed questions</button></section>'
+          '<div class="row switcher study-tools"><button id="retry">Retry missed questions</button><button id="missDeck">Study missed cards</button></div></section>'
         : "") +
       "<h3>Topic performance</h3>" +
       stats
@@ -1297,6 +1363,18 @@ async function progress(v) {
         .join("") +
       '<p class="muted">Last 100 quiz attempts for these files in this browser. Clearing site data removes your scores.</p>',
   );
+  if ($("missDeck"))
+    $("missDeck").onclick = () => {
+      deck = {
+        batch: Array.from(mistakes.values())
+          .reverse()
+          .map((x) => ({ ...x, prompt: maskTerm(x.r.text, x.answer) })),
+        pos: 0,
+        open: false,
+      };
+      render(3);
+      msg("Reviewing missed terms. Retry the quiz to update your score.");
+    };
   if ($("retry"))
     $("retry").onclick = () => {
       quiz = {
@@ -1305,7 +1383,7 @@ async function progress(v) {
           .slice(0, 10)
           .map((x) => ({
             ...x,
-            prompt: x.r.text.replaceAll(x.answer, "____"),
+            prompt: maskTerm(x.r.text, x.answer),
             mc: false,
           })),
       };
