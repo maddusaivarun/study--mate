@@ -85,7 +85,8 @@ def test_quiz():
     assert deck
     for x in deck:
         assert x["topic"] == "queue" and "queue" in x["source"].text
-        assert x["prompt"].replace("____", x["answer"]) == x["source"].text
+        assert "?" in x["prompt"] and "____" not in x["flash"]
+        assert x["answer"] in x["source"].text and x["answer"] not in x["prompt"]
         assert len(set(x["options"])) == 4 and x["answer"] in x["options"]
     assert not cards(rows, "astronomy")
 

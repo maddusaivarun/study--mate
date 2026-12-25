@@ -10,11 +10,11 @@ StudyMate helps students find answers in their own PDFs, check the original page
 
 Upload [Data Structures.pdf](samples/Data%20Structures.pdf) and ask **What is a stack?** Open the page 1 citation to check the definition. Ask about photosynthesis to see how the app handles a question outside the notes.
 
-Use **Revision** to export passages with page references. **Quiz** and **Flashcards** hide a term from a sentence for recall practice. Choose **Quiz me on this** or **Make flashcards** on a result to practise the passages you just read. **Progress** charts your last eight attempts, flags topics below 70% accuracy and offers **Study missed cards** for unresolved mistakes.
+Use **Revision** to export passages with page references. **Quiz** asks multiple-choice and short-answer questions. **Flashcards** present a complete question before revealing the answer and source page. Online practice uses the provider selected in Settings. If the provider fails, local rules build questions from supported sentence patterns. Short answers use phrase matching and may reject synonyms. Choose **Quiz me on this** or **Make flashcards** on a result to practise the passages you just read. **Progress** charts your last eight attempts, flags topics below 70% accuracy and offers **Study missed cards** for unresolved mistakes.
 
 ## Web app
 
-The public site uses Gemini for explanations. Choose **PDF only** in Settings to keep questions and text on your device. When online explanations are enabled, the server sends your question and up to 16 passages to the selected provider. Check the cited pages before relying on an answer.
+The public site uses Gemini for explanations and practice. Choose **PDF only** in Settings to keep questions and text on your device. When online explanations are enabled, the server sends your question and up to 16 passages to the selected provider. Check the cited pages before relying on an answer.
 
 - **Documents** — Open up to five PDFs, 32 MB each and 64 MB combined. Each file can contain up to 600 pages and three million extracted characters.
 - **Scans** — PDF.js extracts text. Tesseract.js runs locally on pages with little text. Use Scan settings for image-heavy PDFs and inspect the page count for unreadable pages. Clear printed English works best.

@@ -1,3 +1,4 @@
+import rules from "../practice.json";
 import { readPage, release } from "./reader.js";
 import * as pdf from "./pdf.min.mjs";
 import {
@@ -54,7 +55,7 @@ const titles = [
 const descriptions = [
   "Check every answer against the original PDF page.",
   "Save key points and the pages they came from.",
-  "Find the missing term from your material.",
+  "Test concepts and applications from your notes.",
   "Recall the answer before revealing it.",
   "Revisit topics with less than 70% accuracy.",
 ];
@@ -121,7 +122,7 @@ $("dialog").onclose = () => {
 };
 $("settings").onclick = () => {
   modal(
-    '<h2>Answer settings</h2><p>Automatic mode tries NVIDIA Nemotron first, then Google Gemini if unavailable. Choose a single provider to limit sharing.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability" role="status">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv" disabled>NVIDIA only</button><button id="enable" disabled>Gemini only</button><button id="off">Use PDF only</button></div>',
+    '<h2>Study settings</h2><p>One setting applies to explanations, quizzes and flashcards. Automatic uses NVIDIA when enabled and falls back to Gemini. Choose PDF only for local practice.</p><p class="muted">Questions and up to 16 selected passages go to your chosen services through StudyMate. Follow-ups include the earlier question. PDFs stay in this browser. Providers may record inputs and outputs. Use PDF only for confidential or personal information.</p><p id="availability" role="status">Checking configuration…</p><div class="row"><button class="primary" id="auto">Automatic</button><button id="nv" disabled>NVIDIA only</button><button id="enable" disabled>Gemini only</button><button id="off">Use PDF only</button></div>',
   );
   const status = $("availability");
   const nv = $("nv"),
@@ -167,7 +168,7 @@ $("settings").onclick = () => {
       $("q").value = q;
     }
     if (!rows.length || mode >= 2) render(mode);
-    msg(ai ? "Answer settings saved." : "PDF-only mode enabled.");
+    msg(ai ? "Study settings saved." : "PDF-only mode enabled.");
   }
   $("auto").onclick = () => setMode("auto");
   $("nv").onclick = () => setMode("nvidia");
@@ -952,86 +953,175 @@ function shuffle(a) {
   }
   return a;
 }
-function maskTerm(text, answer) {
-  if (!/^[\p{L}][\p{L}\p{N}-]*$/u.test(answer)) return text;
-  return text.replace(
-    new RegExp("(?<![\\p{L}\\p{N}])" + answer + "(?![\\p{L}\\p{N}])", "giu"),
-    "____",
-  );
+const recallRules = rules.map(([pattern, ...fields]) => [
+  new RegExp("^" + pattern + "$", "iu"),
+  ...fields,
+]);
+const normal = (text) =>
+  text
+    .trim()
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .replace(/[.!]+$/, "")
+    .replace(/^(a|an|the) /, "");
+function recall(r) {
+  const fact = r.text.replace(/^(?:[-•]|\d+[.)])\s*/, "").replace(/[.!]+$/, "");
+  if (fact.length > 380 || /\?|__/.test(fact)) return;
+  for (const [
+    pattern,
+    quizText,
+    flashText,
+    category,
+    index = 1,
+  ] of recallRules) {
+    const parts = fact.match(pattern);
+    if (!parts) continue;
+    parts[1] = parts[1].replace(/^(?:a|an|the)\s+/i, "");
+    const answer = parts[index].trim();
+    if (
+      !answer ||
+      answer.length > 100 ||
+      words(answer).length > 8 ||
+      /^(it|they|this|that|these|we|there|he|she)$/i.test(answer)
+    )
+      continue;
+    const fill = (t) => t.replace(/\{(\d)\}/g, (_, n) => parts[n]);
+    const prompt = fill(quizText);
+    if (
+      (" " + words(prompt).join(" ") + " ").includes(
+        " " + words(answer).join(" ") + " ",
+      )
+    )
+      continue;
+    return {
+      r,
+      prompt,
+      flash: fill(flashText),
+      category,
+      answer,
+      topic: answer.toLowerCase(),
+    };
+  }
 }
-// A search result can join two adjacent chunks. Keep original row references
-// so answers still map to the correct file, page and saved quiz attempt.
-function practiceEvidence(passages, asQuiz) {
-  const relevant = [...new Set(passages.flatMap((r) => r.parts || [r]))];
-  const batch = cards("", relevant).slice(0, asQuiz ? 5 : 30);
-  if (!batch.length)
-    return msg(
-      "These passages are too short for practice. Try a wider page range.",
+let practiceRequest = 0;
+async function prepare(topic, source, isQuiz, count, type = 0) {
+  const request = ++practiceRequest,
+    current = version;
+  const range = topic.match(/^pages?\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i),
+    keys = terms(topic);
+  const selected = source.filter((r) =>
+    range
+      ? r.page >= +range[1] && r.page <= +(range[2] || range[1])
+      : !topic || (keys.length && fit(r, keys)),
+  );
+  let batch = [],
+    label = "PDF only";
+  if (ai && selected.length) {
+    msg("Preparing questions from the selected pages…");
+    try {
+      const evidenceRows = spread(selected, 16);
+      const response = await fetch("/api/explain", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        signal: AbortSignal.timeout(26000),
+        body: JSON.stringify({
+          provider,
+          activity: {
+            kind: isQuiz ? "quiz" : "flashcards",
+            count: Math.min(10, count),
+          },
+          evidence: evidenceRows.map((r) => r.text.slice(0, 750)),
+        }),
+      });
+      if (!response.ok) throw Error();
+      const data = await response.json();
+      batch = data.items.map((x) => {
+        const r = evidenceRows[x.id];
+        if (
+          !r?.text.includes(x.answer) ||
+          !x.prompt.endsWith("?") ||
+          /__/.test(x.prompt)
+        )
+          throw Error();
+        return {
+          ...x,
+          r,
+          options: shuffle(x.options),
+          topic:
+            topic.toLowerCase() || recall(r)?.topic || x.answer.toLowerCase(),
+        };
+      });
+      if (!batch.length) throw Error();
+      label = data.provider;
+    } catch {
+      label = "AI practice unavailable · Using PDF questions";
+      batch = [];
+    }
+  }
+  if (request !== practiceRequest || current !== version) return null;
+  if (type === 1) batch = batch.filter((x) => x.options.length > 1);
+  const used = new Set(batch.map((x) => x.r));
+  const groups = new Map(),
+    pool = new Map();
+  for (const r of selected) {
+    const x = recall(r);
+    if (!x) continue;
+    pool.set(normal(x.answer), x);
+    if (used.has(r)) continue;
+    const key = r.file + "|" + r.page;
+    if (!groups.has(key)) groups.set(key, []);
+    groups.get(key).push(x);
+  }
+  const pages = [...groups.values()].map(shuffle);
+  const first = pages.map((g) => g.pop());
+  const choices = shuffle([...pool.values()]).slice(0, 100);
+  const seen = new Set(batch.map((x) => normal(x.prompt)));
+  for (const x of [...shuffle(first), ...shuffle(pages.flat())]) {
+    if (batch.length >= count) break;
+    if (seen.has(normal(x.prompt))) continue;
+    const options = choices.filter(
+      (y) => !x.r.text.toLowerCase().includes(y.answer.toLowerCase()),
     );
-  if (asQuiz) {
-    batch.forEach((x, j) => (x.mc = x.options.length > 1 && j % 2 === 0));
-    quiz = { batch };
-  } else deck = { batch, pos: 0, open: false };
+    options.sort(
+      (a, b) =>
+        Number(b.category === x.category) - Number(a.category === x.category),
+    );
+    x.options = shuffle([
+      x.answer,
+      ...options.slice(0, 3).map((y) => y.answer),
+    ]);
+    if (type === 1 && x.options.length < 2) continue;
+    if (topic) x.topic = topic.toLowerCase();
+    seen.add(normal(x.prompt));
+    batch.push(x);
+  }
+  batch = batch.slice(0, count);
+  batch.forEach(
+    (x, i) =>
+      (x.mc =
+        isQuiz &&
+        x.options.length > 1 &&
+        (type === 1 || (type === 0 && i % 2 === 0))),
+  );
+  return { batch, label };
+}
+async function practiceEvidence(passages, asQuiz) {
+  const relevant = [...new Set(passages.flatMap((r) => r.parts || [r]))];
+  const result = await prepare("", relevant, asQuiz, asQuiz ? 5 : 30);
+  if (!result) return;
+  const { batch, label } = result;
+  if (!batch.length)
+    return msg("No complete facts found. Try a wider page range.");
+  if (asQuiz) quiz = { batch };
+  else deck = { batch, pos: 0, open: false };
   render(asQuiz ? 2 : 3);
   msg(
-    "Practising the selected passages · " +
+    label +
+      " · Selected passages · " +
       batch.length +
       (asQuiz ? " question" : " flashcard") +
       (batch.length === 1 ? "" : "s"),
   );
-}
-function cards(topic, scopeRows = rows) {
-  const all = [],
-    seen = new Set(),
-    keys = terms(topic);
-  for (const r of scopeRows) {
-    if (seen.has(r.text) || words(r.text).length < 3) continue;
-    seen.add(r.text);
-    const candidates = (r.text.match(/[\p{L}][\p{L}\p{N}-]*/gu) || []).filter(
-      (w) =>
-        w.length > 2 &&
-        w.length <= 100 &&
-        !stop.has(w.toLowerCase()) &&
-        !/^(chapter|unit|used|using|known|called|page|following|example)$/i.test(
-          w,
-        ),
-    );
-    if (!candidates.length) continue;
-    const answer =
-      candidates.find((w) => /^[A-Z]{3,}$/.test(w)) || candidates[0];
-    const prompt = maskTerm(r.text, answer);
-    if (!prompt.includes("____")) continue;
-    all.push({
-      r,
-      answer,
-      prompt,
-      topic: (topic || candidates[0]).toLowerCase(),
-    });
-  }
-  all.sort((a, b) => a.r.page - b.r.page);
-  const distinct = new Map(all.map((c) => [c.answer.toLowerCase(), c.answer]));
-  const pool = shuffle([...distinct.values()]).slice(0, 40);
-  const range = topic.match(/^pages?\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i);
-  const filtered = all.filter((x) =>
-    range
-      ? x.r.page >= +range[1] && x.r.page <= +(range[2] || range[1])
-      : !topic || (keys.length && fit(x.r, keys)),
-  );
-  const byPage = new Map();
-  for (const x of filtered) {
-    const id = x.r.file + "|" + x.r.page;
-    if (!byPage.has(id)) byPage.set(id, []);
-    byPage.get(id).push(x);
-  }
-  const groups = Array.from(byPage.values()).map(shuffle);
-  const first = groups.map((g) => g.pop());
-  return [...shuffle(first), ...shuffle(groups.flat())].map((x) => {
-    const choices = pool.filter(
-      (a) => !x.r.text.toLowerCase().includes(a.toLowerCase()),
-    );
-    x.options = shuffle([x.answer, ...shuffle(choices).slice(0, 3)]);
-    return x;
-  });
 }
 function practice(isQuiz) {
   display(
@@ -1050,22 +1140,23 @@ function practice(isQuiz) {
       (isQuiz ? "Study with flashcards" : "Take a quiz") +
       '</button><button data-mode="4">Review mistakes</button></div><div id="activity"></div>',
   );
-  $("make").onsubmit = (e) => {
+  $("make").onsubmit = async (e) => {
     e.preventDefault();
-    msg("");
-    let batch = cards($("filter").value.trim());
-    if (isQuiz) {
-      const type = $("kind").selectedIndex;
-      if (type === 1) batch = batch.filter((x) => x.options.length > 1);
-      batch = batch.slice(0, +$("count").value);
-      batch.forEach(
-        (x, i) =>
-          (x.mc =
-            x.options.length > 1 &&
-            (type === 1 || (type === 0 && i % 2 === 0))),
-      );
-      quiz = batch.length ? { batch } : null;
-    } else deck = batch.length ? { batch, pos: 0, open: false } : null;
+    const btn = e.target.querySelector("button");
+    btn.disabled = true;
+    const result = await prepare(
+      $("filter").value.trim(),
+      rows,
+      isQuiz,
+      isQuiz ? +$("count").value : 30,
+      isQuiz ? $("kind").selectedIndex : 0,
+    );
+    btn.disabled = false;
+    if (!result) return;
+    const { batch, label } = result;
+    msg(label + " · " + batch.length + (isQuiz ? " questions" : " cards"));
+    if (isQuiz) quiz = batch.length ? { batch } : null;
+    else deck = batch.length ? { batch, pos: 0, open: false } : null;
     if (!batch.length) {
       $("activity").replaceChildren();
       return msg(
@@ -1095,9 +1186,11 @@ function practice(isQuiz) {
                   (grades[i][1]
                     ? "Correct"
                     : "Review · You entered " + esc(x.value)) +
-                  "</b><h3>Answer · " +
+                  "</b><p>" +
+                  esc(x.prompt) +
+                  "</p><h3>Answer · " +
                   esc(x.answer) +
-                  "</h3><p>" +
+                  "</h3><b>Explanation from your notes</b><p>" +
                   esc(x.r.text) +
                   "</p>" +
                   cite(x.r),
@@ -1109,7 +1202,7 @@ function practice(isQuiz) {
           '<form id="exam"><p class="muted">' +
           batch.length +
           (batch.length === 1 ? " question" : " questions") +
-          " · Supply the missing term exactly as it appears in the PDF.</p>" +
+          " · Choose an option or type a brief answer using the wording in your notes.</p>" +
           batch
             .map((x, i) =>
               card(
@@ -1131,9 +1224,9 @@ function practice(isQuiz) {
                             "</label>",
                         )
                         .join("")
-                    : '<input required aria-label="Missing term" autocomplete="off" maxlength="100" name="q' +
+                    : '<input required aria-label="Your answer" autocomplete="off" maxlength="100" name="q' +
                       i +
-                      '" placeholder="Missing term">'),
+                      '" placeholder="Your answer">'),
               ),
             )
             .join("") +
@@ -1147,10 +1240,13 @@ function practice(isQuiz) {
             const file = docs.find((d) => d.name === x.r.file);
             return [
               x.topic,
-              x.value.toLowerCase() === x.answer.toLowerCase(),
+              x.mc
+                ? x.value === x.answer
+                : normal(x.value) === normal(x.answer),
               file.hash,
               file.rows.indexOf(x.r),
               x.answer,
+              x.prompt,
             ];
           });
           if (batch.some((x) => !x.value))
@@ -1172,13 +1268,15 @@ function practice(isQuiz) {
             " OF " +
             batch.length +
             "</b><h2>" +
-            esc(x.prompt) +
+            esc(x.flash || x.prompt) +
             "</h2>" +
             (open
               ? '<strong class="big">' +
-                esc(x.answer) +
+                esc(x.flash && x.flash !== x.prompt ? x.r.text : x.answer) +
                 "</strong><p>" +
-                esc(x.r.text) +
+                ((x.flash && x.flash !== x.prompt) || x.r.text === x.answer
+                  ? ""
+                  : esc(x.r.text)) +
                 "</p>" +
                 cite(x.r)
               : "") +
@@ -1250,12 +1348,19 @@ async function progress(v) {
       ),
     );
   const mistakes = new Map();
-  for (const [topic, correct, hash, index, answer] of data) {
+  for (const [topic, correct, hash, index, answer, savedPrompt] of data) {
     const r = docs.find((d) => d.hash === hash)?.rows[index];
     if (!r || typeof answer !== "string" || !r.text.includes(answer)) continue;
-    const id = hash + ":" + index + ":" + answer;
+    const legacy = recall(r);
+    const prompt =
+      typeof savedPrompt === "string" && !savedPrompt.includes("__")
+        ? savedPrompt
+        : legacy?.prompt;
+    if (!prompt) continue;
+    const expected = savedPrompt ? answer : legacy.answer;
+    const id = hash + ":" + index + ":" + normal(expected);
     if (correct) mistakes.delete(id);
-    else mistakes.set(id, { r, topic, answer });
+    else mistakes.set(id, { r, topic, answer: expected, prompt });
   }
   const SQL = await sql;
   if (version !== v) return;
@@ -1329,7 +1434,9 @@ async function progress(v) {
             .reverse()
             .map((x) =>
               card(
-                "<b>Correct term · " +
+                "<p>" +
+                  esc(x.prompt) +
+                  "</p><b>Correct answer · " +
                   esc(x.answer) +
                   "</b><p>" +
                   esc(x.r.text) +
@@ -1366,14 +1473,12 @@ async function progress(v) {
   if ($("missDeck"))
     $("missDeck").onclick = () => {
       deck = {
-        batch: Array.from(mistakes.values())
-          .reverse()
-          .map((x) => ({ ...x, prompt: maskTerm(x.r.text, x.answer) })),
+        batch: Array.from(mistakes.values()).reverse(),
         pos: 0,
         open: false,
       };
       render(3);
-      msg("Reviewing missed terms. Retry the quiz to update your score.");
+      msg("Reviewing missed questions. Retry the quiz to update your score.");
     };
   if ($("retry"))
     $("retry").onclick = () => {
@@ -1383,7 +1488,6 @@ async function progress(v) {
           .slice(0, 10)
           .map((x) => ({
             ...x,
-            prompt: maskTerm(x.r.text, x.answer),
             mc: false,
           })),
       };

@@ -1,0 +1,11 @@
+[
+  ["(.+?) follows the (.+?) principle", "Which data structure follows the {2} principle?", "Which ordering rule does {1} follow?", "structure"],
+  ["(.+?) (adds|removes|inserts|deletes|returns|retrieves|updates|pushes|pops) (.+)", "Which operation {2} {3}?", "What does the {1} operation do?", "operation"],
+  ["(.+?) is an example of (.+)", "What example of {2} do the notes give?", "What concept does {1} illustrate?", "example"],
+  ["(.+?) station recorded (.+)", "Which station recorded {2}?", "What did the {1} station record?", "station"],
+  ["(.+?) (stands for|means|refers to|is defined as) (.+)", "Which term {2} {3}?", "What does {1} mean?", "definition"],
+  ["(.+?) (is called|is known as) (.+)", "What is {1} called?", "What is {1} called?", "name", 3],
+  ["(.+?) (is used to|can be used to|helps to) (.+)", "What can be used to {3}?", "What is {1} used for?", "purpose"],
+  ["(.+?) (has|contains|consists of|includes|requires|stores|connects|processes|controls|prevents|provides|converts|allows|uses|supports|measures|produces|causes|reduces|increases|occurs|takes place|enables|protects|describes|represents|determines|maintains|records|recorded|was|were|can|must|are|is|have|do not|does not) (.+)", "What {2} {3}?", "What {2} {3}?", "concept"],
+  ["(.+?) (?:—|:|–) (.+)", "Which term matches this description? {2}", "How do the notes define {1}?", "definition"]
+]

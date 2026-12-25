@@ -55,7 +55,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     click('Ask')
     click('Quiz me on this')
     assert '1 question' in p.locator('#exam').inner_text()
-    assert '64 observations' in p.locator('#exam').inner_text()
+    assert 'Which station recorded 64 observations in April?' in p.locator('#exam').inner_text()
     click('Revision')
     click('Create notes')
     assert p.locator('.source').count()==24

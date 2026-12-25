@@ -13,6 +13,11 @@ with sync_playwright() as pw:
             return route.fulfill(json={"nvidia": True, "gemini": True})
         body = route.request.post_data_json
         requests.append(body)
+        if "activity" in body:
+            idx = next(i for i,s in enumerate(body["evidence"]) if "LIFO" in s)
+            return route.fulfill(json={"provider":"NVIDIA Nemotron","items":[
+                {"id":idx,"prompt":"Which ordering rule applies to a stack?",
+                 "answer":"LIFO","options":["LIFO","FIFO","Random","Sorted"]}]})
         route.fulfill(json={"provider": "NVIDIA Nemotron", "ids": [0],
                             "answer": body["evidence"][0]})
 
@@ -36,6 +41,22 @@ with sync_playwright() as pw:
     page.get_by_label("Recent questions").select_option("1")
     assert page.locator("#q").input_value() == "What is a stack?"
     assert page.evaluate("document.documentElement.scrollWidth<=innerWidth")
+    def click(t):
+        page.get_by_role("button", name=t, exact=True).first.click()
+
+    click("Quiz")
+    page.locator("#kind").select_option(label="Multiple choice")
+    click("Start quiz")
+    page.get_by_text("Which ordering rule applies", exact=False).first.wait_for()
+    assert requests[-1]["activity"]["kind"] == "quiz"
+    assert requests[-1]["provider"] == "nvidia"
+    assert page.locator("#exam .card").first.locator("input").count() == 4
+    click("Flashcards")
+    click("Build deck")
+    click("Reveal answer")
+    assert "LIFO" in page.locator(".flash").inner_text()
+    assert requests[-1]["activity"]["kind"] == "flashcards"
+    click("Ask")
     page.locator(".pick").last.check()
     page.locator(".pick").first.uncheck()
     assert not page.locator("#history select").count()
