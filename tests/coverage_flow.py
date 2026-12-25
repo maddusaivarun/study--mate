@@ -48,6 +48,14 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
         click('Find answer')
         assert 'Page '+str(n)+' ' in p.locator('.source').first.inner_text(),p.locator('article').inner_text()
         assert str(n+40) in p.locator('#results').inner_text()
+    click('Make flashcards')
+    click('Reveal answer')
+    assert 'Zinnia' in p.locator('#activity').inner_text()
+    assert 'Page 24' in p.locator('.source').first.inner_text()
+    click('Ask')
+    click('Quiz me on this')
+    assert '1 question' in p.locator('#exam').inner_text()
+    assert '64 observations' in p.locator('#exam').inner_text()
     click('Revision')
     click('Create notes')
     assert p.locator('.source').count()==24
@@ -62,6 +70,11 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     open_card('Review mistakes')
     p.locator('.misses').wait_for()
     assert 'Zinnia' in p.locator('.misses').inner_text()
+    assert p.locator('.attempt strong').all_inner_texts()==['0%']
+    click('Study missed cards')
+    click('Reveal answer')
+    assert 'Zinnia' in p.locator('#activity').inner_text()
+    click('Progress')
     click('Retry missed questions')
     p.locator('#exam input').first.fill('Zinnia')
     click('Check answers')
@@ -69,6 +82,9 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
     click('Review mistakes')
     p.get_by_text('Accuracy',exact=True).wait_for()
     assert not p.locator('.misses').count()
+    assert p.locator('.attempt strong').all_inner_texts()==['0%','100%']
+    assert not p.locator('#missDeck').count()
+    assert p.evaluate('document.documentElement.scrollWidth<=innerWidth')
     # Simulate a full browser disk while reads still return the last stored attempt.
     p.evaluate("""() => {
         Storage.prototype.setItem = () => {throw new DOMException('Full','QuotaExceededError')};

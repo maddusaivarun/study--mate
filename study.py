@@ -17,6 +17,7 @@ import faiss
 import numpy as np
 import requests
 from pydantic import BaseModel, Field
+from sklearn.decomposition import TruncatedSVD
 from sklearn.feature_extraction.text import ENGLISH_STOP_WORDS, TfidfVectorizer
 
 from pdf_reader import (
@@ -95,6 +96,7 @@ class Index:
     def __init__(self, rows, model=None):
         self.rows = rows
         self.model = model
+        self.projection = None
         if len(rows) > (750 if os.getenv("STUDYMATE_HOSTED") == "1" else 1800):
             raise ValueError("Select fewer chapters for this session.")
         self.encoder = TfidfVectorizer(
@@ -108,15 +110,21 @@ class Index:
         if self.model:
             v = np.array(list(self.model.embed(texts)), dtype="float32")
         else:
-            v = (
-                (
-                    self.encoder.fit_transform(texts)
-                    if fit
-                    else self.encoder.transform(texts)
-                )
-                .toarray()
-                .astype("float32")
-            )
+            sparse = (self.encoder.fit_transform(texts) if fit
+                      else self.encoder.transform(texts))
+            # Learn a small latent semantic space from the uploaded passages.
+            # Retain lexical features so rare names and terms remain searchable.
+            v = sparse.toarray().astype("float32")
+            if fit and min(sparse.shape) >= 3:
+                dims = min(48, min(sparse.shape) - 1)
+                self.projection = TruncatedSVD(n_components=dims, random_state=42)
+                self.projection.fit(sparse)
+            if self.projection is not None:
+                latent = self.projection.transform(sparse).astype("float32")
+                faiss.normalize_L2(latent)
+                v = np.concatenate([v, 0.5 * latent], axis=1)
+        if not np.isfinite(v).all():
+            raise ValueError("The embedding model returned invalid values.")
         faiss.normalize_L2(v)
         return v
 
@@ -124,7 +132,7 @@ class Index:
         keys = terms(q)
         if not keys:
             return []
-        _, idx = self.db.search(self.encode([q]), min(24, len(self.rows)))
+        _, idx = self.db.search(self.encode([q]), len(self.rows))
         hits = []
         seen = set()
         for i in idx[0]:
@@ -136,10 +144,13 @@ class Index:
                     r"\b(example|such as|e\.g\.|instance)\b", s, re.IGNORECASE
                 ):
                     continue
-                if keys <= terms(s) and s not in seen:
+                identity = (p.file, p.page, s)
+                if keys <= terms(s) and identity not in seen:
                     hits.append(Passage(p.file, p.page, s))
-                    seen.add(s)
-        return hits[:8]
+                    seen.add(identity)
+                    if len(hits) == 8:
+                        return hits
+        return hits
 
 
 class Selection(BaseModel):

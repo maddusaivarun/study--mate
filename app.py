@@ -164,9 +164,15 @@ if "index" not in s:
                     requests.RequestException,
                 ):
                     skipped.append(
-                        "Semantic model unavailable. Using local keyword vectors."
+                        "Semantic model unavailable. Using local retrieval."
                     )
-            s.index = Index(rows, model)
+            try:
+                s.index = Index(rows, model)
+            except (ValueError, RuntimeError, OSError, requests.RequestException):
+                if model is None:
+                    raise
+                s.index = Index(rows)
+                skipped.append("MiniLM could not encode these pages. Using local retrieval.")
             s.skipped = skipped
         except (ValueError, RuntimeError) as err:
             st.error(str(err))
