@@ -30,6 +30,7 @@ async function storage() {
     data = randomBytes(64).toString("base64");
   const run = (action, extra) =>
     call(require("./api/progress.js"), { token, action, ...extra });
+  console.log("Release storage empty", (await run("read")).data.data === null);
   const first = await run("write", { etag: null, data });
   if (first.code !== 200)
     return console.log("Release storage write", first.code);
@@ -78,10 +79,19 @@ async function run() {
     "Release gateway configured",
     !!(process.env.VERCEL_OIDC_TOKEN || process.env.AI_GATEWAY_API_KEY),
   );
+  const send = global.fetch;
+  global.fetch = async (url, opts) => {
+    const response = await send(url, opts);
+    if (String(url).startsWith("https://ai-gateway.vercel.sh/"))
+      console.log("Release gateway status", response.status);
+    return response;
+  };
   await Promise.allSettled([
     storage(),
-    ...["nvidia", "gemini"].flatMap((provider) =>
-      [null, "quiz", "flashcards"].map((kind) => check(provider, kind)),
+    ...["nvidia", "gemini", "auto"].flatMap((provider) =>
+      (provider === "auto" ? [null] : [null, "quiz", "flashcards"]).map(
+        (kind) => check(provider, kind),
+      ),
     ),
   ]).then((res) =>
     console.log(
