@@ -199,3 +199,8 @@ def test_evidence_beyond_first_24_candidates():
 def test_direct_recall(source,answer):
     item=cards([Passage("test.pdf", 1, source)])[0]
     assert item["answer"] == answer and item["prompt"].endswith("?")
+
+
+@pytest.mark.parametrize("topic", ["All", " ALL  TOPICS ", "all pages", "Entire syllabus"])
+def test_whole_document_filter(topic):
+    assert cards(rows,topic,seed=42)==cards(rows,"",seed=42)
