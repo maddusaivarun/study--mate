@@ -1111,8 +1111,117 @@ function recall(r) {
     };
   }
 }
+function practiceTopic(value) {
+  const topic = value.trim().replace(/\s+/g, " ");
+  return /^(?:all(?: (?:topics|pages|units|chapters|pdfs|documents|files|modules|subjects|sections))?|everything|entire (?:document|pdf|syllabus)|whole (?:document|pdf|syllabus))$/i.test(
+    topic,
+  )
+    ? ""
+    : topic;
+}
+
+// An outline lists topics without defining them. Test only the associations it states.
+function outlinePractice(selected, asQuiz, type) {
+  const sections = new Map(),
+    owners = new Map();
+  for (const r of selected) {
+    const headings = [
+      ...r.text.matchAll(
+        /\b(unit|module|chapter)\s*[-:.–]?\s*([0-9]{1,2}|[ivx]{1,5})\b/gi,
+      ),
+    ];
+    for (const [i, m] of headings.entries()) {
+      const name =
+        m[1][0].toUpperCase() +
+        m[1].slice(1).toLowerCase() +
+        " " +
+        m[2].toUpperCase();
+      const id = r.file + "|" + name;
+      const section = sections.get(id) || {
+        name,
+        original: m[0],
+        items: new Map(),
+      };
+      const list = r.text.slice(m.index + m[0].length, headings[i + 1]?.index);
+      for (const phrase of list.split(/[,;:•▪|]|\s+[–—-]\s+/)) {
+        const answer = phrase.trim().replace(/^[\s.:–—-]+|[.;]+$/g, "");
+        if (
+          !/[\p{L}]{3}/u.test(answer) ||
+          words(answer).length > 7 ||
+          /https?:|@|\b(?:hours?|syllabus|credits?|lectures?)\b/i.test(answer)
+        )
+          continue;
+        const key = normal(answer);
+        section.items.set(key, { r, answer });
+        if (!owners.has(key)) owners.set(key, new Set());
+        owners.get(key).add(id);
+      }
+      if (section.items.size) sections.set(id, section);
+    }
+  }
+  const facts = [];
+  for (const [id, section] of sections) {
+    if (facts.length >= 200) break;
+    const topics = [...section.items.entries()].filter(
+      ([k]) => owners.get(k).size === 1,
+    );
+    const others = [...sections]
+      .filter(([key]) => key !== id)
+      .slice(0, 30)
+      .flatMap(([, s]) => [...s.items.values()])
+      .filter((x) => !section.items.has(normal(x.answer)));
+    for (const [j, [, { r, answer }]] of topics.entries()) {
+      if (facts.length >= 200) break;
+      const peer = topics[(j + 1) % topics.length]?.[1];
+      const usePeer =
+        asQuiz &&
+        type === 1 &&
+        topics.length > 1 &&
+        peer.r === r &&
+        others.length >= 3;
+      const prompt = usePeer
+        ? "Which topic is listed alongside " +
+          peer.answer +
+          " in " +
+          section.name +
+          "?"
+        : "Which " +
+          section.name.split(" ")[0].toLowerCase() +
+          " lists " +
+          answer +
+          "?";
+      const correct = usePeer ? answer : section.original;
+      const options = usePeer
+        ? others.map((x) => x.answer)
+        : [...sections.values()]
+            .filter((x) => x.name !== section.name)
+            .map((x) => x.original);
+      const alternatives = [
+        ...new Set(
+          options.filter(
+            (v) =>
+              normal(v) !== normal(correct) &&
+              !normal(prompt).includes(normal(v)),
+          ),
+        ),
+      ];
+      if (asQuiz && type === 1 && !alternatives.length) continue;
+      if (!usePeer && !r.text.includes(correct)) continue;
+      facts.push({
+        r,
+        prompt,
+        answer: correct,
+        topic: section.name.toLowerCase(),
+        options: shuffle([correct, ...shuffle(alternatives).slice(0, 3)]),
+      });
+    }
+  }
+  return shuffle(facts);
+}
+
 let practiceRequest = 0;
 async function prepare(topic, source, isQuiz, count, type = 0) {
+  topic = practiceTopic(topic);
   const request = ++practiceRequest,
     current = version;
   const range = topic.match(/^pages?\s*(\d+)(?:\s*[-–]\s*(\d+))?$/i),
@@ -1122,6 +1231,7 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
       ? r.page >= +range[1] && r.page <= +(range[2] || range[1])
       : !topic || (keys.length && fit(r, keys)),
   );
+  if (!selected.length) return { batch: [], label: "", empty: true };
   let batch = [],
     label = "PDF only";
   if (ai && selected.length) {
@@ -1205,6 +1315,13 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
           .map((t) => t.replace(/\s+/g, " "))
           .filter((t) => r.text.includes(t))
       : [];
+    if (
+      /^(unit|module|chapter)\s*[-:.–]?\s*(?:[0-9]{1,2}|[ivx]{1,5})\b/i.test(
+        r.text,
+      ) &&
+      /[,;•]/.test(r.text)
+    )
+      continue;
     const items = lines.map((text) => recall({ text })).filter(Boolean);
     if (!items.length) items.push(recall(r));
     for (const x of items) {
@@ -1249,6 +1366,14 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
     if (topic) x.topic = topic.toLowerCase();
     seen.add(normal(x.prompt));
     batch.push(x);
+  }
+  if (batch.length < count) {
+    for (const x of outlinePractice(selected, isQuiz, type)) {
+      if (batch.length >= count) break;
+      if (seen.has(normal(x.prompt))) continue;
+      seen.add(normal(x.prompt));
+      batch.push(x);
+    }
   }
   if (!isQuiz && batch.length < count) {
     // For sparse page layouts, offer a source-backed page review instead of inventing a fact.
@@ -1312,7 +1437,7 @@ function focusActivity() {
 function practice(isQuiz) {
   display(
     card(
-      '<form id="make" class="row"><input id="filter" placeholder="All topics or page 12" aria-label="Topic filter" maxlength="70">' +
+      '<form id="make" class="row"><input id="filter" placeholder="All topics (optional filter)" autocomplete="off" aria-label="Topic filter" maxlength="70">' +
         (isQuiz
           ? '<select aria-label="Question format" id="kind"><option>Mixed</option><option>Multiple choice</option><option>Short answer</option></select><select id="count" aria-label="Question count"><option value="3">3 questions</option><option value="5">5 questions</option><option value="10">10 questions</option></select>'
           : "") +
@@ -1326,29 +1451,70 @@ function practice(isQuiz) {
       (isQuiz ? "Study with flashcards" : "Take a quiz") +
       '</button><button data-mode="4">Review mistakes</button></div><div id="activity"></div>',
   );
+  $("filter").onchange = () => {
+    $("filter").value = practiceTopic($("filter").value);
+  };
   $("make").onsubmit = async (e) => {
     e.preventDefault();
     const btn = e.target.querySelector("button");
     btn.disabled = true;
     const original = btn.textContent;
     btn.textContent = isQuiz ? "Preparing quiz…" : "Building deck…";
+    const requested = isQuiz ? +$("count").value : 30;
+    const filter = practiceTopic($("filter").value);
+    $("filter").value = filter;
     const result = await prepare(
-      $("filter").value.trim(),
+      filter,
       rows,
       isQuiz,
-      isQuiz ? +$("count").value : 30,
+      requested,
       isQuiz ? $("kind").selectedIndex : 0,
     );
     btn.disabled = false;
     btn.textContent = original;
     if (!result) return;
     const { batch, label } = result;
-    msg(label + " · " + batch.length + (isQuiz ? " questions" : " cards"));
+    const partial = isQuiz && batch.length < requested;
+    msg(
+      label +
+        " · " +
+        batch.length +
+        (partial
+          ? " of " + requested + " questions supported by these pages"
+          : isQuiz
+            ? " questions"
+            : " cards"),
+    );
     if (!batch.length) {
-      $("status").scrollIntoView({ block: "start" });
-      return msg(
-        "No suitable questions. Broaden the topic or try short answers.",
+      if (isQuiz) quiz = null;
+      else deck = null;
+      $("activity").replaceChildren();
+      msg(
+        result.empty
+          ? "No passages match this filter."
+          : "These pages do not contain enough distinct facts for this format.",
       );
+      const retry = document.createElement("button");
+      retry.type = "button";
+      retry.textContent = result.empty
+        ? "Use all topics"
+        : isQuiz && $("kind").selectedIndex === 1
+          ? "Try mixed questions"
+          : "Review these pages";
+      retry.onclick = () => {
+        if (result.empty) $("filter").value = "";
+        else if (isQuiz && $("kind").selectedIndex === 1)
+          $("kind").selectedIndex = 0;
+        else {
+          render(1);
+          $("ask").requestSubmit();
+          return;
+        }
+        $("make").requestSubmit();
+      };
+      $("status").append(retry);
+      $("status").scrollIntoView({ block: "start" });
+      return;
     }
     if (isQuiz) quiz = { batch };
     else deck = { batch, pos: 0, open: false, label };

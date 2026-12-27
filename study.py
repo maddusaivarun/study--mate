@@ -291,6 +291,9 @@ def matches_answer(value, expected):
 
 
 def cards(rows, topic="", seed=0):
+    topic = " ".join(topic.split())
+    if re.fullmatch(r"all(?: (?:topics|pages|units|chapters|pdfs|documents|files|modules|subjects|sections))?|everything|(?:entire|whole) (?:document|pdf|syllabus)", topic, re.I):
+        topic = ""
     rng = random.Random(seed)
     pool, seen = [], set()
     if topic.strip() and not terms(topic):
