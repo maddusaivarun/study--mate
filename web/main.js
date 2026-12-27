@@ -246,6 +246,12 @@ async function add(files) {
           continue;
         }
         for (const sentence of text.split(/(?<=[.!?。])\s+/u)) {
+          // Preserve brochure fields without changing saved row numbers.
+          const fields = sentence
+            .slice(0, 12000)
+            .split(/\n+/)
+            .map((x) => x.trim())
+            .filter((x) => x.length > 4 && x.length < 200 && /[:–—]/.test(x));
           const parts = sentence.trim().split(/\s+/);
           for (let start = 0; start < parts.length; start += 42) {
             const text = parts.slice(start, start + 50).join(" ");
@@ -254,6 +260,9 @@ async function add(files) {
                 file: file.name,
                 page: n,
                 text,
+                fields: fields
+                  .slice(start, start + 50)
+                  .filter((x) => text.includes(x.replace(/\s+/g, " "))),
                 keys: new Set(terms(text)),
               });
             if (start + 50 >= parts.length) break;
@@ -610,10 +619,46 @@ function search(q) {
 }
 function spread(items, count) {
   if (items.length <= count) return items;
+  if (count <= 1) return items.slice(0, count);
   return Array.from(
     { length: count },
     (_, i) => items[Math.round((i * (items.length - 1)) / (count - 1))],
   );
+}
+function isOverview(q) {
+  const phrase = q
+    .toLowerCase()
+    .replace(/[’']/g, "")
+    .replace(/[.,!?]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return (
+    /^(?:please )?(?:what(?:s| is| are)|tell me about|explain|describe|summari[sz]e|give me an overview of|overview of) (?:this|these|it|them|the|my|both|all|each|these two)(?: (?:of |the |my |uploaded |selected |two |all )*(?:pdfs?|files?|documents?|notes|brochures?|materials?|content))?(?: (?:all )?about| in simple words| briefly)?$/.test(
+      phrase,
+    ) ||
+    /^(?:what (?:does|do) (?:this|these)(?: pdfs?| files?| documents?)? (?:say|contain|cover)|what is in (?:this|these)(?: pdfs?| files?| documents?)?|what did i upload|what have i uploaded|give me a summary)$/.test(
+      phrase,
+    )
+  );
+}
+function overviewRows(items, count) {
+  const groups = new Map();
+  for (const item of items) {
+    if (!groups.has(item.file)) groups.set(item.file, []);
+    groups.get(item.file).push(item);
+  }
+  const list = [...groups.values()];
+  if (list.length < 2) return spread(items, count);
+  const out = [];
+  for (let i = 0; i < list.length; i++) {
+    const quota = Math.ceil((count - out.length) / (list.length - i));
+    out.push(...spread(list[i], quota));
+  }
+  for (const item of items) {
+    if (out.length >= count) break;
+    if (!out.includes(item)) out.push(item);
+  }
+  return out;
 }
 function highlights() {
   const pages = new Map();
@@ -849,6 +894,16 @@ function ask(i) {
         setTimeout(() => URL.revokeObjectURL(link.href), 5000);
       };
   }
+  if (!i) {
+    const overviewButton = document.createElement("button");
+    overviewButton.textContent = "Summarize selected PDFs";
+    overviewButton.onclick = () => {
+      $("q").value = "What is this about?";
+      if ($("follow")) $("follow").checked = false;
+      $("ask").requestSubmit();
+    };
+    $("ask").after(overviewButton);
+  }
   if (notes[i]) show(notes[i]);
   $("ask").onsubmit = async (e) => {
     e.preventDefault();
@@ -857,6 +912,7 @@ function ask(i) {
     const v = ++version;
     const overview =
       (!q && i) ||
+      isOverview(q) ||
       (/summari[sz]|overview|summary|revise/i.test(q) &&
         !terms(q).filter(
           (w) =>
@@ -900,7 +956,7 @@ function ask(i) {
       const candidates = previous
         ? pool.slice(0, 16)
         : i || overview || /^page/i.test(q)
-          ? spread(hits, 16)
+          ? overviewRows(hits, 16)
           : [
               ...new Set([
                 ...firstByFile,
@@ -915,9 +971,22 @@ function ask(i) {
         const out = await explain(
           previous
             ? "Prior topic: " + previous.q.slice(0, 110) + "\nFollow-up: " + q
-            : /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
-              ? "Summarize the selected pages. Include key facts from each supplied passage."
-              : q,
+            : overview
+              ? "Give a short overview of each selected document separately, based only on its excerpts. Cite at least one excerpt per document. " +
+                [...new Set(candidates.map((r) => r.file))]
+                  .map(
+                    (f, j) =>
+                      "Document " +
+                      (j + 1) +
+                      " uses excerpt IDs " +
+                      candidates
+                        .flatMap((r, n) => (r.file === f ? [n] : []))
+                        .join(","),
+                  )
+                  .join(". ")
+              : /^pages?\s*\d+(?:\s*[-–]\s*\d+)?$/i.test(q) || !q
+                ? "Summarize the selected pages. Include key facts from each supplied passage."
+                : q,
           candidates,
           Boolean(i || overview),
         );
@@ -948,6 +1017,12 @@ function ask(i) {
         historyItems.length = Math.min(12, historyItems.length);
       }
       show(notes[i]);
+      if (matchMedia("(max-width:850px)").matches) {
+        $("q").blur();
+        ($("status").textContent ? $("status") : $("results")).scrollIntoView({
+          block: "start",
+        });
+      }
     }
   };
 }
@@ -1030,7 +1105,10 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
   if (ai && selected.length) {
     msg("Preparing questions from the selected pages…");
     try {
-      const evidenceRows = spread(selected, 16);
+      const useful = selected.filter(
+        (r) => r.text.length >= 15 && r.keys.size >= 2,
+      );
+      const evidenceRows = overviewRows(useful.length ? useful : selected, 16);
       const response = await fetch("/api/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1044,7 +1122,10 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
           evidence: evidenceRows.map((r) => r.text.slice(0, 750)),
         }),
       });
-      if (!response.ok) throw Error();
+      if (!response.ok) {
+        const err = await response.json().catch(() => ({}));
+        throw Error(response.status === 429 ? "limit" : err.error || "network");
+      }
       const data = await response.json();
       batch = data.items.map((x) => {
         const r = evidenceRows[x.id];
@@ -1064,8 +1145,17 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
       });
       if (!batch.length) throw Error();
       label = data.provider;
-    } catch {
-      label = "AI practice unavailable · Using PDF questions";
+    } catch (error) {
+      label =
+        (error.message === "limit" || error.message === "provider_429"
+          ? "Request limit reached"
+          : error.name === "TimeoutError" || error.message === "timeout"
+            ? "AI took too long"
+            : error.message === "unsupported_practice"
+              ? "AI questions could not be verified"
+              : error.message === "configuration"
+                ? "Provider not connected"
+                : "AI request failed") + " · Built from PDF text";
       batch = [];
     }
   }
@@ -1075,13 +1165,28 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
   const groups = new Map(),
     pool = new Map();
   for (const r of selected) {
-    const x = recall(r);
-    if (!x) continue;
-    pool.set(normal(x.answer), x);
-    if (used.has(r)) continue;
-    const key = r.file + "|" + r.page;
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(x);
+    const lines = r.fields?.length
+      ? r.fields
+          .map((t) => t.replace(/\s+/g, " "))
+          .filter((t) => r.text.includes(t))
+      : [];
+    const items = lines.map((text) => recall({ text })).filter(Boolean);
+    if (!items.length) items.push(recall(r));
+    for (const x of items) {
+      if (!x) continue;
+      x.detail = x.r.text;
+      if (x.detail !== r.text && x.prompt.includes("value or definition of")) {
+        const name = x.detail.split(":")[0].trim();
+        x.prompt = x.flash =
+          "What is listed for " + name + " on page " + r.page + "?";
+      }
+      x.r = r;
+      pool.set(normal(x.answer), x);
+      if (used.has(r)) continue;
+      const key = r.file + "|" + r.page;
+      if (!groups.has(key)) groups.set(key, []);
+      groups.get(key).push(x);
+    }
   }
   const pages = [...groups.values()].map(shuffle);
   const first = pages.map((g) => g.pop());
@@ -1091,7 +1196,11 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
     if (batch.length >= count) break;
     if (seen.has(normal(x.prompt))) continue;
     const options = choices.filter(
-      (y) => !x.r.text.toLowerCase().includes(y.answer.toLowerCase()),
+      (y) =>
+        normal(y.answer) !== normal(x.answer) &&
+        !x.prompt.toLowerCase().includes(y.answer.toLowerCase()) &&
+        (y.r === x.r ||
+          !x.r.text.toLowerCase().includes(y.answer.toLowerCase())),
     );
     options.sort(
       (a, b) =>
@@ -1105,6 +1214,27 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
     if (topic) x.topic = topic.toLowerCase();
     seen.add(normal(x.prompt));
     batch.push(x);
+  }
+  if (!isQuiz && batch.length < count) {
+    // For sparse page layouts, offer a source-backed page review instead of inventing a fact.
+    const covered = new Set(batch.map((x) => x.r.file + "|" + x.r.page));
+    for (const r of selected) {
+      if (batch.length >= count) break;
+      const key = r.file + "|" + r.page;
+      if (covered.has(key) || r.keys.size < 2 || r.text.length < 15) continue;
+      covered.add(key);
+      batch.push({
+        r,
+        answer: r.text,
+        prompt:
+          "What details do you remember from page " +
+          r.page +
+          " of " +
+          r.file +
+          "?",
+        options: [],
+      });
+    }
   }
   batch = batch.slice(0, count);
   batch.forEach(
@@ -1126,6 +1256,7 @@ async function practiceEvidence(passages, asQuiz) {
   if (asQuiz) quiz = { batch };
   else deck = { batch, pos: 0, open: false };
   render(asQuiz ? 2 : 3);
+  focusActivity();
   msg(
     label +
       " · Selected passages · " +
@@ -1133,6 +1264,15 @@ async function practiceEvidence(passages, asQuiz) {
       (asQuiz ? " question" : " flashcard") +
       (batch.length === 1 ? "" : "s"),
   );
+}
+function focusActivity() {
+  const area = $("activity");
+  if (!area) return;
+  if (document.activeElement?.tagName === "INPUT")
+    document.activeElement.blur();
+  area.setAttribute("tabindex", "-1");
+  area.focus({ preventScroll: true });
+  area.scrollIntoView({ block: "start", behavior: "instant" });
 }
 function practice(isQuiz) {
   display(
@@ -1155,6 +1295,8 @@ function practice(isQuiz) {
     e.preventDefault();
     const btn = e.target.querySelector("button");
     btn.disabled = true;
+    const original = btn.textContent;
+    btn.textContent = isQuiz ? "Preparing quiz…" : "Building deck…";
     const result = await prepare(
       $("filter").value.trim(),
       rows,
@@ -1163,18 +1305,20 @@ function practice(isQuiz) {
       isQuiz ? $("kind").selectedIndex : 0,
     );
     btn.disabled = false;
+    btn.textContent = original;
     if (!result) return;
     const { batch, label } = result;
     msg(label + " · " + batch.length + (isQuiz ? " questions" : " cards"));
-    if (isQuiz) quiz = batch.length ? { batch } : null;
-    else deck = batch.length ? { batch, pos: 0, open: false } : null;
     if (!batch.length) {
-      $("activity").replaceChildren();
+      $("status").scrollIntoView({ block: "start" });
       return msg(
         "No suitable questions. Broaden the topic or try short answers.",
       );
     }
+    if (isQuiz) quiz = { batch };
+    else deck = { batch, pos: 0, open: false, label };
     draw();
+    focusActivity();
   };
   function draw() {
     refs = [];
@@ -1271,47 +1415,98 @@ function practice(isQuiz) {
     } else if (!isQuiz && deck) {
       const { batch, pos, open } = deck,
         x = batch[pos];
-      area.innerHTML =
-        "<br>" +
-        card(
-          '<div class="flash"><b class="eyebrow">CARD ' +
-            (pos + 1) +
-            " OF " +
-            batch.length +
-            "</b><h2>" +
-            esc(x.flash || x.prompt) +
-            "</h2>" +
-            (open
-              ? '<strong class="big">' +
-                esc(x.flash && x.flash !== x.prompt ? x.r.text : x.answer) +
-                "</strong><p>" +
-                ((x.flash && x.flash !== x.prompt) || x.r.text === x.answer
-                  ? ""
-                  : esc(x.r.text)) +
-                "</p>" +
-                cite(x.r)
-              : "") +
-            '<button class="primary" id="flip">' +
-            (open ? "Hide" : "Reveal") +
-            ' answer</button></div><div class="row"><button id="prev" ' +
-            (!pos ? "disabled" : "") +
-            '>Previous</button><button id="next">' +
-            (pos + 1 === batch.length ? "Restart" : "Next card") +
-            "</button></div>",
-        );
+      const front = x.flash || x.prompt;
+      const detail = x.detail || x.r.text;
+      const back = x.flash && x.flash !== x.prompt ? detail : x.answer;
+      area.innerHTML = card(
+        '<div class="flash"><div class="deckHeader"><b class="eyebrow" aria-live="polite">CARD ' +
+          (pos + 1) +
+          " OF " +
+          batch.length +
+          "</b><span>Page " +
+          x.r.page +
+          "</span></div>" +
+          '<progress aria-label="Deck position" max="' +
+          batch.length +
+          '" value="' +
+          (pos + 1) +
+          '"></progress>' +
+          '<div class="deckControls"><button id="prev" ' +
+          (!pos ? "disabled" : "") +
+          '>Previous</button><button id="next" ' +
+          (batch.length === 1 ? "disabled" : "") +
+          ">" +
+          (pos + 1 === batch.length ? "Restart" : "Next card") +
+          "</button></div>" +
+          "<h2>" +
+          esc(front) +
+          '</h2><button class="primary" id="flip" aria-expanded="' +
+          open +
+          '" aria-controls="back">' +
+          (open ? "Hide" : "Reveal") +
+          " answer</button>" +
+          '<div id="back" ' +
+          (open ? "" : "hidden") +
+          "></div>" +
+          '<small class="muted">' +
+          (batch.length > 1
+            ? "Swipe or use the arrows to change cards."
+            : "One card for this selection. Try a wider topic for more.") +
+          "</small></div>",
+      );
+      const reveal = () => {
+        $("flip").textContent = deck.open ? "Hide answer" : "Reveal answer";
+        $("flip").setAttribute("aria-expanded", String(deck.open));
+        const panel = $("back");
+        panel.hidden = !deck.open;
+        if (deck.open && !panel.childNodes.length) {
+          panel.innerHTML =
+            "<strong>" +
+            esc(back) +
+            "</strong>" +
+            (back !== detail ? "<p>" + esc(detail) + "</p>" : "") +
+            cite(x.r);
+        }
+      };
+      reveal();
       $("flip").onclick = () => {
-        deck.open = !open;
-        draw();
+        deck.open = !deck.open;
+        reveal();
+        if (
+          deck.open &&
+          $("back").getBoundingClientRect().top > innerHeight - 120
+        )
+          $("flip").scrollIntoView({ block: "center" });
       };
-      $("prev").onclick = () => {
-        deck.pos--;
+      const move = (to) => {
+        if (to < 0 || to >= batch.length || to === pos) return;
+        deck.pos = to;
         deck.open = false;
         draw();
+        focusActivity();
       };
-      $("next").onclick = () => {
-        deck.pos = (pos + 1) % batch.length;
-        deck.open = false;
-        draw();
+      $("prev").onclick = () => move(pos - 1);
+      $("next").onclick = () => move((pos + 1) % batch.length);
+      area.onkeydown = (e) => {
+        if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
+          e.preventDefault();
+          move(pos + (e.key === "ArrowLeft" ? -1 : 1));
+        }
+      };
+      const surface = area.querySelector(".flash");
+      let start = null;
+      surface.ontouchstart = (e) => {
+        start = e.touches.length === 1 ? e.touches[0] : null;
+      };
+      surface.ontouchend = (e) => {
+        if (!start) return;
+        const dx = e.changedTouches[0].clientX - start.clientX,
+          dy = e.changedTouches[0].clientY - start.clientY;
+        start = null;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.6) {
+          if (e.cancelable) e.preventDefault();
+          move(pos + (dx < 0 ? 1 : -1));
+        }
       };
     }
   }
@@ -1574,6 +1769,7 @@ async function progress(v) {
         open: false,
       };
       render(3);
+      focusActivity();
       msg("Reviewing missed questions. Retry the quiz to update your score.");
     };
   if ($("retry"))
@@ -1588,6 +1784,7 @@ async function progress(v) {
           })),
       };
       render(2);
+      focusActivity();
     };
   view.querySelectorAll("[data-review]").forEach(
     (b) =>
