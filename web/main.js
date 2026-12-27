@@ -691,7 +691,7 @@ async function explain(q, hits, summary = false) {
   }
   const res = await fetch("/api/explain", {
     method: "POST",
-    signal: AbortSignal.timeout(26000),
+    signal: AbortSignal.timeout(55000),
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ question: q, evidence, provider, summary }),
   });
@@ -1125,7 +1125,17 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
   let batch = [],
     label = "PDF only";
   if (ai && selected.length) {
-    msg("Preparing questions from the selected pages…");
+    msg(
+      isQuiz
+        ? "Preparing questions from the selected pages…"
+        : "Preparing flashcards from the selected pages…",
+    );
+    const cancel = new AbortController();
+    const local = document.createElement("button");
+    local.type = "button";
+    local.textContent = "Use PDF text now";
+    local.onclick = () => cancel.abort();
+    $("status").append(local);
     try {
       const useful = selected.filter(
         (r) => r.text.length >= 15 && r.keys.size >= 2,
@@ -1134,7 +1144,7 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
       const response = await fetch("/api/explain", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        signal: AbortSignal.timeout(26000),
+        signal: AbortSignal.any([cancel.signal, AbortSignal.timeout(55000)]),
         body: JSON.stringify({
           provider,
           activity: {
@@ -1168,17 +1178,20 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
       if (!batch.length) throw Error();
       label = data.provider;
     } catch (error) {
-      label =
-        (error.message === "limit" || error.message === "provider_429"
-          ? "Request limit reached"
-          : error.name === "TimeoutError" || error.message === "timeout"
-            ? "AI took too long"
-            : error.message === "unsupported_practice"
-              ? "AI questions could not be verified"
-              : error.message === "configuration"
-                ? "Provider not connected"
-                : "AI request failed") + " · Built from PDF text";
+      label = cancel.signal.aborted
+        ? "PDF only"
+        : (error.message === "limit" || error.message === "provider_429"
+            ? "Request limit reached"
+            : error.name === "TimeoutError" || error.message === "timeout"
+              ? "AI took too long"
+              : error.message === "unsupported_practice"
+                ? "AI questions could not be verified"
+                : error.message === "configuration"
+                  ? "Provider not connected"
+                  : "AI request failed") + " · Built from PDF text";
       batch = [];
+    } finally {
+      local.remove();
     }
   }
   if (request !== practiceRequest || current !== version) return null;
