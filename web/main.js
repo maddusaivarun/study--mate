@@ -774,7 +774,9 @@ function ask(i) {
           ? card(
               "<b>" +
                 esc(engine) +
-                " explanation</b><p>" +
+                (engine === "PDF"
+                  ? " overview</b><p>"
+                  : " explanation</b><p>") +
                 esc(answer) +
                 "</p>",
             )
@@ -786,9 +788,11 @@ function ask(i) {
         pageTotal +
         (pageTotal === 1 ? " page." : " pages.") +
         (answer
-          ? " AI reviewed " +
-            selection +
-            (selection === 1 ? " selected passage." : " selected passages.")
+          ? engine === "PDF"
+            ? " Extracted from the selected pages."
+            : " AI reviewed " +
+              selection +
+              (selection === 1 ? " selected passage." : " selected passages.")
           : "") +
         '</p><div id="passages"></div><button id="more">Show more passages</button>' +
         '<br><button id="save">Download notes</button>'
@@ -972,12 +976,12 @@ function ask(i) {
           previous
             ? "Prior topic: " + previous.q.slice(0, 110) + "\nFollow-up: " + q
             : overview
-              ? "Give a short overview of each selected document separately, based only on its excerpts. Cite at least one excerpt per document. " +
+              ? "Give a short overview of each selected document separately, based only on its excerpts. Use the subject as each heading. Cite each document only in ids. " +
                 [...new Set(candidates.map((r) => r.file))]
                   .map(
                     (f, j) =>
                       "Document " +
-                      (j + 1) +
+                      String.fromCharCode(65 + j) +
                       " uses excerpt IDs " +
                       candidates
                         .flatMap((r, n) => (r.file === f ? [n] : []))
@@ -1011,6 +1015,24 @@ function ask(i) {
       }
     }
     if (v === version) {
+      if (overview && !i && !answer && hits.length) {
+        sources = overviewRows(
+          hits,
+          Math.max(3, new Set(hits.map((h) => h.file)).size),
+        );
+        engine = "PDF";
+        answer = [...new Set(sources.map((r) => r.file))]
+          .map(
+            (f) =>
+              f +
+              "\n" +
+              sources
+                .filter((r) => r.file === f)
+                .map((r) => r.text)
+                .join("\n"),
+          )
+          .join("\n\n");
+      }
       notes[i] = { q, hits, answer, sources, selection, engine };
       if (!i) {
         historyItems.unshift(notes[i]);
