@@ -61,6 +61,36 @@ function nvidiaReady() {
     );
   return process.env.NVIDIA_INTERNAL_EVALUATION === "true";
 }
+// Verify inference access before offering a gateway-only selection.
+let stateUntil = 0,
+  gatewayOnline = false,
+  checking;
+function markGateway(online) {
+  gatewayOnline = online;
+  stateUntil = Date.now() + (online ? 300000 : 60000);
+  return online;
+}
+async function available() {
+  if (!gatewayToken()) return nvidiaReady();
+  if (stateUntil > Date.now()) return gatewayOnline;
+  if (!checking)
+    checking = nvidia(
+      gatewayURL,
+      {
+        model: "nvidia/nemotron-3.5-lightning-free",
+        messages: [{ role: "user", content: "Say OK" }],
+        max_tokens: 5,
+        stream: false,
+      },
+      4200,
+    )
+      .then((data) => markGateway(!!data.choices?.length))
+      .catch(() => markGateway(false))
+      .finally(() => {
+        checking = null;
+      });
+  return checking;
+}
 async function nvidia(url, body, ms) {
   if (new URL(url).protocol !== "https:") throw Error("endpoint");
 
@@ -69,6 +99,13 @@ async function nvidia(url, body, ms) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      ...(url === gatewayURL
+        ? {
+            "ai-gateway-auth-method": process.env.AI_GATEWAY_API_KEY
+              ? "api-key"
+              : "oidc",
+          }
+        : {}),
       Authorization:
         "Bearer " +
         (url === gatewayURL ? gatewayToken() : process.env.NVIDIA_API_KEY),
@@ -76,6 +113,11 @@ async function nvidia(url, body, ms) {
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(ms),
   });
+  if (url === gatewayURL) {
+    if (response.ok) markGateway(true);
+    else if ([401, 402, 403, 404, 429].includes(response.status))
+      markGateway(false);
+  }
   if (!response.ok) throw Error(String(response.status));
   return response.json();
 }
@@ -198,7 +240,7 @@ module.exports = async function handler(req, res) {
   const fail = (status, error) => res.status(status).json({ error });
   if (req.method === "GET")
     return res.status(200).json({
-      nvidia: nvidiaReady(),
+      nvidia: await available(),
       gemini: !!process.env.GEMINI_API_KEY,
     });
   if (req.method !== "POST") return fail(405, "method");
@@ -242,7 +284,10 @@ module.exports = async function handler(req, res) {
   )
     return fail(400, "input");
   const token = provider !== "nvidia" && process.env.GEMINI_API_KEY;
-  const useNvidia = provider !== "gemini" && nvidiaReady();
+  const useNvidia =
+    provider !== "gemini" &&
+    nvidiaReady() &&
+    !(gatewayToken() && stateUntil > Date.now() && !gatewayOnline);
   if (!token && !useNvidia) return fail(503, "configuration");
   if (
     limited("ip:" + req.headers["x-forwarded-for"]?.split(",")[0], 8) ||

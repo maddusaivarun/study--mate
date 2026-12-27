@@ -262,3 +262,32 @@ test("answer boundaries distinguish quantities and partial words", () => {
       answer,
     );
 });
+
+test("gateway denial disables NVIDIA and leaves Gemini working", async () => {
+  process.env.VERCEL_ENV = "production";
+  process.env.VERCEL_OIDC_TOKEN = "test-access";
+  try {
+    global.fetch = async (url) =>
+      url.includes("ai-gateway")
+        ? { ok: false, status: 403 }
+        : ok({
+            candidates: [
+              {
+                content: {
+                  parts: [
+                    { text: JSON.stringify({ answer: "5 items", ids: [1] }) },
+                  ],
+                },
+              },
+            ],
+          });
+    assert.equal((await request("auto")).body.provider, "Gemini");
+    assert.deepEqual((await request("auto", false, "GET")).body, {
+      nvidia: false,
+      gemini: true,
+    });
+    assert.equal((await request("nvidia")).code, 503);
+  } finally {
+    delete process.env.VERCEL_OIDC_TOKEN;
+  }
+});
