@@ -185,3 +185,51 @@ test("quiz and flashcard requests use the selected model and enforce source span
     400,
   );
 });
+
+test("production sends only the gateway credential to the free Nemotron route", async () => {
+  process.env.VERCEL_ENV = "production";
+  process.env.VERCEL_OIDC_TOKEN = "test-oidc";
+  try {
+    global.fetch = async (url, opts) => {
+      assert.equal(url, "https://ai-gateway.vercel.sh/v1/chat/completions");
+      assert.equal(opts.headers.Authorization, "Bearer test-oidc");
+      assert.equal(
+        JSON.parse(opts.body).model,
+        "nvidia/nemotron-3.5-lightning-free",
+      );
+      return nv("5 items", [1]);
+    };
+    assert.equal((await request("nvidia")).code, 200);
+  } finally {
+    delete process.env.VERCEL_OIDC_TOKEN;
+  }
+});
+test("answer boundaries distinguish quantities and partial words", () => {
+  const { validatePractice } = require("../practice.cjs");
+  const check = (text, answer) =>
+    validatePractice(
+      { items: [{ prompt: "What value did the team report?", answer, id: 0 }] },
+      [text],
+      "quiz",
+      1,
+      "test",
+    );
+  for (const [text, answer] of [
+    ["12", "2"],
+    ["12", "1"],
+    ["-2", "2"],
+    ["2.5", "2"],
+    ["0.2", "2"],
+    ["2,000", "2"],
+    ["12%", "12"],
+    ["B12", "12"],
+    ["stacks", "stack"],
+    ["2/3", "3"],
+  ])
+    assert.throws(() => check(text, answer));
+  for (const answer of ["2", "2.5", "-2", "stack", "12%"])
+    assert.equal(
+      check("Result: " + answer + ".", answer).items[0].answer,
+      answer,
+    );
+});

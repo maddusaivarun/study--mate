@@ -14,17 +14,18 @@ Use **Revision** to export passages with page references. **Quiz** asks multiple
 
 ## Web app
 
-The public site uses Gemini for explanations and practice. Choose **PDF only** in Settings to keep questions and text on your device. When online explanations are enabled, the server sends your question and up to 16 passages to the selected provider. Check the cited pages before relying on an answer.
+Automatic mode uses NVIDIA Nemotron through Vercel AI Gateway and falls back to Gemini. Select either provider in Study settings. Choose **PDF only** in Settings to keep questions and text on your device. When online explanations are enabled, the server sends your question and up to 16 passages to the selected provider. Check the cited pages before relying on an answer.
 
 - **Documents** — Open up to five PDFs, 32 MB each and 64 MB combined. Each file can contain up to 600 pages and three million extracted characters.
 - **Scans** — PDF.js extracts text. Tesseract.js runs locally on pages with little text. Use Scan settings for image-heavy PDFs and inspect the page count for unreadable pages. Clear printed English works best.
-- **History** — The browser stores up to 100 quiz attempts per set of PDFs. Reopen the same files in the same browser profile to recover scores. Clearing site data removes them. Scores do not sync across devices.
+- **History** — The browser stores up to 100 quiz attempts per set of PDFs. Reopen the same files in the same browser profile to recover scores. For optional encrypted sync, open Progress and create a device code. On your other device, open the same PDFs and link the code. Sync runs after quizzes and when you open Progress. Keep your code private. Clearing site data removes your local history and code. Deleting the cloud copy leaves local scores intact.
 
 ### Local web build
 
 Use Node.js 24 and Python 3.12 from the repository root.
 
 ```sh
+npm ci
 npm ci --prefix web
 npm run build --prefix web
 python -m http.server 8198 --directory web/dist
@@ -67,5 +68,5 @@ With the local web build running on port 8198, run `python tests/web_flow.py`, `
 The [NVIDIA API trial terms](https://assets.ngc.nvidia.com/products/api-catalog/legal/NVIDIA%20API%20Trial%20Terms%20of%20Service.pdf) restrict use to internal testing and evaluation. Never use trial keys or generated trial content in production.
 
 - For a private evaluation with synthetic data only, set NVIDIA_INTERNAL_EVALUATION=true and a sensitive NVIDIA_API_KEY in an access-controlled nonproduction environment. NVIDIA may record inputs and outputs.
-- For production, first obtain an agreement covering the intended service. Set NVIDIA_PRODUCTION_AUTHORIZED=true only after authorization. Supply a sensitive NVIDIA_API_KEY and the approved full HTTPS NVIDIA_CHAT_URL for chat completions. Optionally set NVIDIA_RERANK_URL for an approved ranking service using the same credential. Only configure trusted endpoints covered by the agreement. A custom chat endpoint disables default trial ranking.
+- The public gateway route uses Vercel OIDC and the free Nemotron 3.5 Lightning model. Connect a private Vercel Blob store for progress sync. For direct NVIDIA production access, first obtain an agreement covering the intended service. Set NVIDIA_PRODUCTION_AUTHORIZED=true only after authorization. Supply a sensitive NVIDIA_API_KEY and the approved full HTTPS NVIDIA_CHAT_URL for chat completions. Optionally set NVIDIA_RERANK_URL for an approved ranking service using the same credential. Only configure trusted endpoints covered by the agreement. A custom chat endpoint disables default trial ranking.
 - Redeploy, inspect Settings, then verify a cited answer with NVIDIA only. The environment flags are operator declarations and cannot independently verify a license.

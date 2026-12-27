@@ -1,3 +1,5 @@
+import { linked, unlink, newCode, sync, mergeAttempts } from "./sync.js";
+import { supportedSpan } from "../evidence.cjs";
 import rules from "../practice.json";
 import { readPage, release } from "./reader.js";
 import * as pdf from "./pdf.min.mjs";
@@ -143,7 +145,7 @@ $("settings").onclick = () => {
         x.nvidia && x.gemini
           ? "Available here · NVIDIA and Gemini"
           : x.gemini
-            ? "Gemini is available here. NVIDIA is limited to the private evaluation."
+            ? "Gemini is available here. NVIDIA is unavailable on this deployment."
             : x.nvidia
               ? "NVIDIA is available here. Gemini is unavailable."
               : "No AI service configured. Use PDF only.";
@@ -475,7 +477,10 @@ function render(i) {
   }
   if (i < 2) ask(i);
   else if (i < 4) practice(i === 2);
-  else progress(version);
+  else {
+    progress(version);
+    if (linked(scope)) synchronize();
+  }
   icons();
 }
 document.addEventListener("click", async (e) => {
@@ -1038,7 +1043,7 @@ async function prepare(topic, source, isQuiz, count, type = 0) {
       batch = data.items.map((x) => {
         const r = evidenceRows[x.id];
         if (
-          !r?.text.includes(x.answer) ||
+          !supportedSpan(r?.text, x.answer) ||
           !x.prompt.endsWith("?") ||
           /__/.test(x.prompt)
         )
@@ -1329,7 +1334,11 @@ function history() {
   }
 }
 function save(grades) {
-  const session = [...history(), grades].slice(-100);
+  grades[0].push(crypto.randomUUID(), Date.now());
+  storeAttempts([...history(), grades].slice(-100));
+  if (linked(scope)) synchronize();
+}
+function storeAttempts(session) {
   try {
     localStorage.setItem(storageKey(), JSON.stringify(session));
     unsaved.delete(scope);
@@ -1338,19 +1347,99 @@ function save(grades) {
     msg("Storage unavailable. Scores will last for this tab only.");
   }
 }
+const syncing = new Map();
+function synchronize(action = "refresh", code = linked(scope)) {
+  const id = scope;
+  if (!id || !code) return;
+  const list = history();
+  const previous = syncing.get(id) || Promise.resolve();
+  const task = previous
+    .then(async () => {
+      if (action === "refresh" && linked(id) !== code) return;
+      const merged = await sync(id, code, list, action);
+      if (scope !== id) return;
+      if (action !== "delete") storeAttempts(mergeAttempts(merged, history()));
+      if (mode === 4) {
+        await progress(version);
+        msg(
+          action === "delete"
+            ? "Cloud copy deleted. Local progress kept."
+            : "Progress synced for these PDFs.",
+        );
+      }
+    })
+    .catch((e) => {
+      if (scope === id) msg(e.message || "Sync unavailable. Try again.");
+    });
+  syncing.set(id, task);
+  task.finally(() => {
+    if (syncing.get(id) === task) syncing.delete(id);
+  });
+  return task;
+}
+function syncPanel() {
+  const code = linked(scope);
+  const panel = document.createElement("section");
+  panel.className = "card";
+  panel.innerHTML =
+    '<h3>Sync progress across devices</h3><p class="muted">Open the same PDFs on each device. Only encrypted practice history is synced. Anyone with the code can access it. Use trusted devices.</p>' +
+    (code
+      ? '<div class="row"><button id="refreshScores">Sync now</button><button id="showCode">Show device code</button><button id="disconnect">Disconnect</button><button id="deleteCopy">Delete cloud copy</button></div><input id="deviceCode" aria-label="Your private code" readonly hidden>'
+      : '<div class="row"><button id="startSync">Create device code</button><input id="linkCode" aria-label="Device code" placeholder="Code from your first device" maxlength="60" autocomplete="off"><button id="joinSync">Link device</button></div>');
+  view.append(panel);
+  const run = async (action, key) => {
+    if (!key) return msg("Enter the device code first.");
+    panel.querySelectorAll("button").forEach((b) => (b.disabled = true));
+    msg("Syncing…");
+    await synchronize(action, key);
+    panel.querySelectorAll("button").forEach((b) => (b.disabled = false));
+  };
+  if (code) {
+    $("refreshScores").onclick = () => run("refresh", code);
+    $("showCode").onclick = () => {
+      const input = $("deviceCode");
+      input.hidden = !input.hidden;
+      input.value = input.hidden ? "" : code;
+      if (!input.hidden) input.select();
+      $("showCode").textContent = input.hidden
+        ? "Show device code"
+        : "Hide device code";
+    };
+    $("disconnect").onclick = () => {
+      unlink(scope);
+      render(4);
+    };
+    $("deleteCopy").onclick = () => {
+      if (
+        confirm(
+          "Delete synced history for these PDFs? Each device keeps its local scores.",
+        )
+      )
+        run("delete", code);
+    };
+  } else {
+    $("startSync").onclick = () => run("create", newCode());
+    $("joinSync").onclick = () =>
+      run("join", $("linkCode").value.trim().toLowerCase());
+  }
+}
 async function progress(v) {
   const attempts = history().filter((a) => a.length);
   const data = attempts.flat();
-  if (!data.length)
-    return display(
+  if (!data.length) {
+    display(
       card(
         '<h3>No attempts yet</h3><p>Complete a quiz to see your topic breakdown.</p><button data-mode="2">Open quiz</button>',
       ),
     );
+    syncPanel();
+    return;
+  }
   const mistakes = new Map();
   for (const [topic, correct, hash, index, answer, savedPrompt] of data) {
     const r = docs.find((d) => d.hash === hash)?.rows[index];
-    if (!r || typeof answer !== "string" || !r.text.includes(answer)) continue;
+    if (!r || typeof answer !== "string" || !supportedSpan(r.text, answer))
+      continue;
     const legacy = recall(r);
     const prompt =
       typeof savedPrompt === "string" && !savedPrompt.includes("__")
@@ -1470,6 +1559,7 @@ async function progress(v) {
         .join("") +
       '<p class="muted">Last 100 quiz attempts for these files in this browser. Clearing site data removes your scores.</p>',
   );
+  syncPanel();
   if ($("missDeck"))
     $("missDeck").onclick = () => {
       deck = {

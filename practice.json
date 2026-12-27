@@ -1,4 +1,13 @@
 [
+  ["(.+?) (boil|freeze|melt|condense|solidify)s at (.+)", "At what temperature does {1} {2}?", "At what temperature does {1} {2}?", "temperature", 3],
+  ["(.+?) (executes|runs|performs|carries out) (.+)", "What {2} {3}?", "What {2} {3}?", "action"],
+  ["(.+?) (produce|contain|hold|store)s ([0-9]+(?:[.,][0-9]+)?) (.+)", "How many {4} does {1} {2}?", "How many {4} does {1} {2}?", "quantity", 3],
+  ["(.+?) was (invented|discovered|developed|introduced|founded) by (.+)", "Who {2} {1}?", "Who {2} {1}?", "person", 3],
+  ["(.+?) is (located|found|stored) in (.+)", "Where is {1} {2}?", "Where is {1} {2}?", "location", 3],
+  ["(.+?) (happens|occurs|takes place) when (.+)", "When does {1} occur?", "When does {1} occur?", "condition", 3],
+  ["(.+?) (is|are) (.+?) because (.+)", "Why {2} {1} {3}?", "Why {2} {1} {3}?", "reason", 4],
+  ["(.+?)\\s*(?:=|:)\\s*(.+)", "What is the value or definition of {1}?", "What is the value or definition of {1}?", "definition", 2],
+  ["(.+? of .+?) is (.+)", "What is the {1}?", "What is the {1}?", "definition", 2],
   ["(.+?) follows the (.+?) principle", "Which data structure follows the {2} principle?", "Which ordering rule does {1} follow?", "structure"],
   ["(.+?) (adds|removes|inserts|deletes|returns|retrieves|updates|pushes|pops) (.+)", "Which operation {2} {3}?", "What does the {1} operation do?", "operation"],
   ["(.+?) is an example of (.+)", "What example of {2} do the notes give?", "What concept does {1} illustrate?", "example"],
@@ -6,6 +15,6 @@
   ["(.+?) (stands for|means|refers to|is defined as) (.+)", "Which term {2} {3}?", "What does {1} mean?", "definition"],
   ["(.+?) (is called|is known as) (.+)", "What is {1} called?", "What is {1} called?", "name", 3],
   ["(.+?) (is used to|can be used to|helps to) (.+)", "What can be used to {3}?", "What is {1} used for?", "purpose"],
-  ["(.+?) (has|contains|consists of|includes|requires|stores|connects|processes|controls|prevents|provides|converts|allows|uses|supports|measures|produces|causes|reduces|increases|occurs|takes place|enables|protects|describes|represents|determines|maintains|records|recorded|was|were|can|must|are|is|have|do not|does not) (.+)", "What {2} {3}?", "What {2} {3}?", "concept"],
+  ["(.+?) (absorbs|transmits|transfers|encodes|filters|releases|forms|generates|creates|supplies|manages|links|organizes|returns|displays|moves|travels|flows|powers|protects|regulates|performs|helps|provides|has|contains|consists of|includes|requires|stores|connects|processes|controls|prevents|provides|converts|allows|uses|supports|measures|produces|causes|reduces|increases|occurs|takes place|enables|protects|describes|represents|determines|maintains|records|recorded|was|were|can|must|are|is|have|do not|does not) (.+)", "What {2} {3}?", "What {2} {3}?", "concept"],
   ["(.+?) (?:—|:|–) (.+)", "Which term matches this description? {2}", "How do the notes define {1}?", "definition"]
 ]

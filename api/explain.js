@@ -39,7 +39,17 @@ function validate(result, evidence, provider) {
 
   return { ids, answer: ids.length ? result.answer.trim() : "", provider };
 }
+const gatewayURL = "https://ai-gateway.vercel.sh/v1/chat/completions";
+function gatewayToken() {
+  if (
+    process.env.VERCEL_ENV !== "production" ||
+    process.env.NVIDIA_PRODUCTION_AUTHORIZED === "true"
+  )
+    return "";
+  return process.env.AI_GATEWAY_API_KEY || process.env.VERCEL_OIDC_TOKEN || "";
+}
 function nvidiaReady() {
+  if (gatewayToken()) return true;
   if (!process.env.NVIDIA_API_KEY) return false;
   if (
     process.env.VERCEL_ENV === "production" ||
@@ -59,7 +69,9 @@ async function nvidia(url, body, ms) {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      Authorization: "Bearer " + process.env.NVIDIA_API_KEY,
+      Authorization:
+        "Bearer " +
+        (url === gatewayURL ? gatewayToken() : process.env.NVIDIA_API_KEY),
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(ms),
@@ -68,9 +80,11 @@ async function nvidia(url, body, ms) {
   return response.json();
 }
 async function nemotron(question, evidence, summary, backup, activity) {
+  const gateway = !!gatewayToken();
   let order = evidence.map((_, i) => i),
     reranked = false;
   if (
+    !gateway &&
     !activity &&
     !summary &&
     order.length > 1 &&
@@ -108,14 +122,23 @@ async function nemotron(question, evidence, summary, backup, activity) {
   }
   const passages = order.map((i) => evidence[i]);
   const data = await nvidia(
-    process.env.NVIDIA_CHAT_URL ||
-      "https://integrate.api.nvidia.com/v1/chat/completions",
+    gateway
+      ? gatewayURL
+      : process.env.NVIDIA_CHAT_URL ||
+          "https://integrate.api.nvidia.com/v1/chat/completions",
     {
-      model: "nvidia/nemotron-3.5-super-vl-120b-a12b",
+      model: gateway
+        ? "nvidia/nemotron-3.5-lightning-free"
+        : "nvidia/nemotron-3.5-super-vl-120b-a12b",
       temperature: 0.1,
       max_tokens: activity ? 3200 : 1400,
       stream: false,
-      chat_template_kwargs: { enable_thinking: false },
+      ...(gateway
+        ? {
+            response_format: { type: "json_object" },
+            reasoning: { enabled: false },
+          }
+        : { chat_template_kwargs: { enable_thinking: false } }),
       messages: [
         {
           role: "system",
