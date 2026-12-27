@@ -74,6 +74,7 @@ async function check(provider, kind) {
   console.log("Release model", provider, kind || "answer", r.code, !!valid);
 }
 async function checkStudyFlow() {
+  process.env.STUDYMATE_SYNTHETIC = "yes";
   const handle = require("./api/explain.js");
   const evidence = [
     "The sample protection plan offers annual coverage for students.",
@@ -88,7 +89,7 @@ async function checkStudyFlow() {
       provider: "gemini",
       evidence,
       question:
-        "Give a short overview of each selected document separately. Document 1 uses excerpt IDs 0,1. Document 2 uses excerpt IDs 2,3,4,5. Cite each document.",
+        "Give a short overview of each selected document separately. Use the subject as each heading. Use ids only for citations. Document A uses excerpt IDs 0,1. Document B uses excerpt IDs 2,3,4,5. Cite each document.",
       summary: kind === "overview",
       activity: kind === "overview" ? undefined : { kind, count: 5 },
     });
@@ -104,6 +105,7 @@ async function checkStudyFlow() {
       "Study flow",
       kind,
       result.code,
+      result.data.error || "ok",
       "valid",
       ok,
       "items",
