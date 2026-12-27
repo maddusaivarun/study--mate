@@ -265,8 +265,15 @@ def recall(text):
         if not match:
             continue
         parts = [fact, *match.groups()]
-        parts[1] = re.sub(r"^(?:a|an|the)\s+", "", parts[1], flags=re.I)
-        answer = parts[index[0] if index else 1].strip()
+        subject = parts[1]
+        term = re.sub(r"^(?:a|an|the)\s+", "", subject, flags=re.I)
+        answer = parts[index[0]].strip() if index else term.strip()
+        if category in {"operation", "definition"}:
+            parts[1] = term
+        elif category == "temperature" and subject.istitle() and subject.isalpha():
+            parts[1] = subject.lower()
+        else:
+            parts[1] = re.sub(r"^(A|An|The)\b", lambda m: m[0].lower(), subject)
         if not answer or len(answer.split()) > 8 or len(answer) > 100:
             continue
         if answer.lower() in {"it", "they", "this", "that", "these", "we", "there", "he", "she"}:

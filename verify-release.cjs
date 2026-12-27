@@ -74,7 +74,7 @@ async function check(provider, kind) {
   console.log("Release model", provider, kind || "answer", r.code, !!valid);
 }
 async function run() {
-  if (process.env.VERCEL_ENV !== "production") return;
+  if (process.env.VERCEL_ENV !== "production" || process.env.STUDYMATE_RELEASE_CHECK !== "1") return;
   console.log(
     "Release gateway configured",
     !!(process.env.VERCEL_OIDC_TOKEN || process.env.AI_GATEWAY_API_KEY),
