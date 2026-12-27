@@ -379,7 +379,7 @@ module.exports = async function handler(req, res) {
           },
     },
   });
-  const end = Date.now() + 22000;
+  const end = Date.now() + (useNvidia ? 21000 : 40000);
   let failure = "unavailable";
   for (const [attempt, model] of [
     "gemini-3.1-flash-lite",
@@ -387,7 +387,7 @@ module.exports = async function handler(req, res) {
   ].entries()) {
     const left = end - Date.now();
     if (left < 500) break;
-    const signal = AbortSignal.timeout(attempt ? left : Math.ceil(left * 0.6));
+    const signal = AbortSignal.timeout(attempt ? left : Math.ceil(left * 0.72));
     try {
       const response = await fetch(
         "https://generativelanguage.googleapis.com/v1beta/models/" +
