@@ -291,3 +291,72 @@ test("gateway denial disables NVIDIA and leaves Gemini working", async () => {
     delete process.env.VERCEL_OIDC_TOKEN;
   }
 });
+
+test("Gemini retries failed practice and uses the exact source as the flashcard back", async () => {
+  const calls = [];
+  global.fetch = async (url, opts) => {
+    calls.push(url);
+    const body = JSON.parse(opts.body);
+    assert.deepEqual(
+      body.generationConfig.responseSchema.properties.items.items.required,
+      ["id", "prompt"],
+    );
+    if (calls.length === 1) return { status: 503, ok: false };
+    return ok({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  items: [{ id: 1, prompt: "How many items did July have?" }],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  };
+  const response = await request("gemini", false, "POST", "https://app.test", {
+    kind: "flashcards",
+    count: 2,
+  });
+  assert.equal(response.code, 200);
+  assert.notEqual(calls[0], calls[1]);
+  assert.equal(response.body.items[0].answer, "July had 5 items.");
+});
+test("Gemini retries ungrounded practice without accepting partial numbers", async () => {
+  let calls = 0;
+  global.fetch = async () => {
+    calls++;
+    return ok({
+      candidates: [
+        {
+          content: {
+            parts: [
+              {
+                text: JSON.stringify({
+                  items: [
+                    {
+                      id: 0,
+                      prompt: "How many items did June have?",
+                      answer: "90",
+                    },
+                  ],
+                }),
+              },
+            ],
+          },
+        },
+      ],
+    });
+  };
+  const res = await request("gemini", false, "POST", "https://app.test", {
+    kind: "quiz",
+    count: 2,
+  });
+  assert.equal(calls, 2);
+  assert.equal(res.code, 502);
+  assert.equal(res.body.error, "unsupported_practice");
+});

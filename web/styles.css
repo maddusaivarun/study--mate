@@ -565,3 +565,103 @@ summary {
   background: linear-gradient(#209875, #126254);
   border-radius: 6px 6px 0 0;
 }
+
+#results,
+#status,
+#activity {
+  scroll-margin-top: 12px;
+}
+#activity:focus {
+  outline: none;
+}
+#activity .flash {
+  padding: 0;
+  overflow-wrap: anywhere;
+  touch-action: pan-y pinch-zoom;
+}
+.flash .deckHeader,
+.flash .deckControls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.deckHeader span {
+  color: #426355;
+  font-size: 14px;
+}
+.flash .deckControls button {
+  margin: 8px 0;
+  min-height: 46px;
+  flex: 1;
+  justify-content: center;
+}
+.flash .deckControls #next {
+  background: #e1f1e9;
+  color: #0b533f;
+}
+.flash progress {
+  height: 8px;
+  display: block;
+  margin: 10px 0;
+}
+.flash #flip {
+  justify-content: center;
+  min-height: 48px;
+  width: 100%;
+  margin: 12px auto;
+}
+.flash #back {
+  margin: 10px auto 16px;
+  padding: 16px;
+  background: #eef7f2;
+  border-radius: 14px;
+  text-align: left;
+}
+.flash #back strong {
+  font-size: 18px;
+  line-height: 1.5;
+  color: #0c493a;
+}
+.flash .source {
+  max-width: 100%;
+  white-space: normal;
+}
+#activity .flash h2 {
+  font: 24px/1.35 Georgia;
+  margin: 16px 0;
+}
+#activity .flash small {
+  display: block;
+}
+@media (max-width: 520px) {
+  #activity .flash h2 {
+    font-size: 21px;
+  }
+  #activity .deckControls button {
+    font-size: 14px;
+    padding: 10px 6px;
+  }
+  #make input,
+  #ask input {
+    min-width: 100%;
+  }
+  #make button,
+  #ask button {
+    justify-content: center;
+  }
+}
+@media (max-width: 850px) {
+  #activity:has(.flash) {
+    min-height: calc(100svh - 90px);
+  }
+  #activity .deckControls {
+    position: sticky;
+    top: 0;
+    background: #fff;
+    z-index: 1;
+  }
+  .flash #back {
+    scroll-margin-top: 78px;
+  }
+}

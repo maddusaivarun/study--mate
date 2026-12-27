@@ -73,8 +73,55 @@ async function check(provider, kind) {
     : r.data.ids?.includes(1) && /\b37\b/.test(r.data.answer);
   console.log("Release model", provider, kind || "answer", r.code, !!valid);
 }
+async function checkStudyFlow() {
+  const handle = require("./api/explain.js");
+  const evidence = [
+    "The sample protection plan offers annual coverage for students.",
+    "The plan includes a seven-day review period.",
+    "The internship fair connects students with remote and hybrid employers.",
+    "Registration for the internship fair closes on Friday.",
+    "Interviews are held online.",
+    "Applicants should bring a resume.",
+  ];
+  for (const kind of ["overview", "flashcards", "quiz"]) {
+    const result = await call(handle, {
+      provider: "gemini",
+      evidence,
+      question:
+        "Give a short overview of each selected document separately. Document 1 uses excerpt IDs 0,1. Document 2 uses excerpt IDs 2,3,4,5. Cite each document.",
+      summary: kind === "overview",
+      activity: kind === "overview" ? undefined : { kind, count: 5 },
+    });
+    const { answer, ids, items } = result.data;
+    const ok =
+      kind === "overview"
+        ? !!answer && ids.some((i) => i < 2) && ids.some((i) => i >= 2)
+        : !!items?.length &&
+          items.every(
+            (x) => evidence[x.id]?.includes(x.answer) && x.prompt.endsWith("?"),
+          );
+    console.log(
+      "Study flow",
+      kind,
+      result.code,
+      "valid",
+      ok,
+      "items",
+      items?.length ?? ids?.length ?? 0,
+    );
+  }
+}
 async function run() {
-  if (process.env.VERCEL_ENV !== "production" || process.env.STUDYMATE_RELEASE_CHECK !== "1") return;
+  if (
+    process.env.VERCEL_ENV === "production" &&
+    process.env.VERCEL_GIT_COMMIT_MESSAGE?.includes("[check-study]")
+  )
+    return checkStudyFlow();
+  if (
+    process.env.VERCEL_ENV !== "production" ||
+    process.env.STUDYMATE_RELEASE_CHECK !== "1"
+  )
+    return;
   console.log(
     "Release gateway configured",
     !!(process.env.VERCEL_OIDC_TOKEN || process.env.AI_GATEWAY_API_KEY),
