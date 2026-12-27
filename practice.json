@@ -7,7 +7,7 @@
   ["(.+?) (happens|occurs|takes place) when (.+)", "When does {1} occur?", "When does {1} occur?", "condition", 3],
   ["(.+?) (is|are) (.+?) because (.+)", "Why {2} {1} {3}?", "Why {2} {1} {3}?", "reason", 4],
   ["(.+?)\\s*(?:=|:)\\s*(.+)", "What is the value or definition of {1}?", "What is the value or definition of {1}?", "definition", 2],
-  ["(.+? of .+?) is (.+)", "What is the {1}?", "What is the {1}?", "definition", 2],
+  ["(.+? of .+?) is (.+)", "What is {1}?", "What is {1}?", "description", 2],
   ["(.+?) follows the (.+?) principle", "Which data structure follows the {2} principle?", "Which ordering rule does {1} follow?", "structure"],
   ["(.+?) (adds|removes|inserts|deletes|returns|retrieves|updates|pushes|pops) (.+)", "Which operation {2} {3}?", "What does the {1} operation do?", "operation"],
   ["(.+?) is an example of (.+)", "What example of {2} do the notes give?", "What concept does {1} illustrate?", "example"],

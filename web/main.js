@@ -981,8 +981,14 @@ function recall(r) {
   ] of recallRules) {
     const parts = fact.match(pattern);
     if (!parts) continue;
-    parts[1] = parts[1].replace(/^(?:a|an|the)\s+/i, "");
-    const answer = parts[index].trim();
+    const subject = parts[1];
+    const term = subject.replace(/^(?:a|an|the)\s+/i, "");
+    const answer = (index === 1 ? term : parts[index]).trim();
+    parts[1] = ["operation", "definition"].includes(category)
+      ? term
+      : category === "temperature" && /^[A-Z][a-z]+$/.test(subject)
+        ? subject.toLowerCase()
+        : subject.replace(/^(A|An|The)\b/, (w) => w.toLowerCase());
     if (
       !answer ||
       answer.length > 100 ||
