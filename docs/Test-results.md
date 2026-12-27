@@ -1,14 +1,15 @@
-# Verification • 25 December 2026
+# Verification • 27 December 2026
 
-All 39 automated tests and four local Chromium workflows passed. The PDF fixture and controlled provider responses make these checks repeatable without production credentials.
+All 46 automated tests and five local Chromium workflows passed. The PDF fixture and controlled provider responses make these checks repeatable without production credentials.
 
 | Run | Result | Coverage |
 | --- | --- | --- |
-| Python pytest | 31 passed | Page references, missing evidence, corrupt PDFs, quizzes, history, isolation, local embeddings and evidence below rank 24 |
-| Node provider tests | 8 passed | Provider configuration, quiz and flashcard generation, source validation and error handling |
+| Python pytest | 36 passed | Page references, missing evidence, corrupt PDFs, quizzes, history, isolation, local embeddings and evidence below rank 24 |
+| Node provider tests | 10 passed | Provider configuration, quiz and flashcard generation, source validation and error handling |
 | web_flow.py | Passed | Source page, unsupported topic, revision export, mixed quiz, cards, topic retry, saved progress and switching to the project report |
 | coverage_flow.py | Passed | 390 px viewport, 24 of 24 readable pages including OCR on page 18, practice from page 24, missed cards, retry, trend and storage error |
-| notebook_flow.py | Passed | Source selection, follow-up context, question history , citations and practice using a controlled provider |
+| notebook_flow.py | Passed | Source selection, follow-up context, question history, citations and practice using a controlled provider |
+| sync_flow.py | Passed | Two isolated browser profiles, wrong code, encrypted merge, duplicate prevention and cloud deletion with controlled storage |
 | browser_flow.py | Passed | Streamlit in hosted mode, upload through progress, reload and a second browser profile |
 
 ## Reproduce
@@ -28,6 +29,7 @@ In another terminal run the browser checks.
 python tests/web_flow.py
 python tests/coverage_flow.py
 python tests/notebook_flow.py
+python tests/sync_flow.py
 STUDYMATE_HOSTED=1 python -m streamlit run app.py --server.port 8502 --server.address 127.0.0.1
 ```
 

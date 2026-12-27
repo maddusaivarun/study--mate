@@ -187,3 +187,15 @@ def test_evidence_beyond_first_24_candidates():
             return None, [list(range(k))]
     index.db = FixedOrder()
     assert index.search("copper amber") == [passages[-1]]
+
+
+@pytest.mark.parametrize("source,answer", [
+    ("Water boils at 100 degrees Celsius.", "100 degrees Celsius"),
+    ("A CPU executes instructions.", "CPU"),
+    ("The capital of India is New Delhi.", "New Delhi"),
+    ("A box contains 12 books.", "12"),
+    ("The telephone was invented by Bell.", "Bell"),
+])
+def test_direct_recall(source,answer):
+    item=cards([Passage("test.pdf", 1, source)])[0]
+    assert item["answer"] == answer and item["prompt"].endswith("?")
