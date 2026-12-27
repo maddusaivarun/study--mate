@@ -4,7 +4,7 @@ function normalizeMistakePart(value) {
   return String(value ?? "")
     .normalize("NFKC")
     .toLocaleLowerCase("en")
-    .replace(/[^\\p{L}\\p{N}]+/gu, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
