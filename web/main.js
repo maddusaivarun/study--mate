@@ -1,5 +1,6 @@
 import { linked, unlink, newCode, sync, mergeAttempts } from "./sync.js";
 import { supportedSpan } from "../evidence.cjs";
+import { mistakeKey } from "../mistakes.cjs";
 import rules from "../practice.json";
 import { readPage, release } from "./reader.js";
 import * as pdf from "./pdf.min.mjs";
@@ -1849,7 +1850,7 @@ async function progress(v) {
         : legacy?.prompt;
     if (!prompt) continue;
     const expected = savedPrompt ? answer : legacy.answer;
-    const id = hash + ":" + index + ":" + normal(expected);
+    const id = mistakeKey({ documentHash: hash, rowIndex: index, answer: expected, prompt });
     if (correct) mistakes.delete(id);
     else mistakes.set(id, { r, topic, answer: expected, prompt });
   }
