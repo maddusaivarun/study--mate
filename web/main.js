@@ -1997,6 +1997,30 @@ async function progress(v) {
       }),
   );
 }
+
+function applyTheme(theme) {
+  const dark = theme === "dark";
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+  const button = $("themeToggle");
+  if (button) {
+    button.textContent = dark ? "☀️ Light mode" : "🌙 Dark mode";
+    button.setAttribute("aria-label", dark ? "Switch to light mode" : "Switch to dark mode");
+    button.setAttribute("aria-pressed", String(dark));
+  }
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) meta.content = dark ? "#101b18" : "#103e35";
+}
+let savedTheme = "light";
+try {
+  savedTheme = localStorage.getItem("studymate.theme") === "dark" ? "dark" : "light";
+} catch {}
+applyTheme(savedTheme);
+$("themeToggle").addEventListener("click", () => {
+  const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
+  try { localStorage.setItem("studymate.theme", next); } catch {}
+  applyTheme(next);
+});
+
 try {
   const pref = localStorage.getItem("study:provider");
   provider = ["auto", "local", "gemini", "nvidia"].includes(pref)
