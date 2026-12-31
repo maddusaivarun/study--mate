@@ -665,3 +665,91 @@ summary {
     scroll-margin-top: 78px;
   }
 }
+
+
+/* Accessible StudyMate theme tokens and dark-surface overrides. */
+:root { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="dark"] body {
+  color: #e4eee9;
+  background: #101b18;
+}
+:root[data-theme="dark"] header,
+:root[data-theme="dark"] #drop,
+:root[data-theme="dark"] .card,
+:root[data-theme="dark"] dialog,
+:root[data-theme="dark"] input,
+:root[data-theme="dark"] select,
+:root[data-theme="dark"] textarea,
+:root[data-theme="dark"] button:not(.primary):not(.source):not(.active) {
+  color: #e4eee9;
+  background-color: #192823;
+  border-color: #344a40;
+}
+:root[data-theme="dark"] header { border-bottom-color: #344a40; }
+:root[data-theme="dark"] .brand span { color: #80c7a8; }
+:root[data-theme="dark"] .eyebrow,
+:root[data-theme="dark"] small,
+:root[data-theme="dark"] .muted,
+:root[data-theme="dark"] .tile p,
+:root[data-theme="dark"] details,
+:root[data-theme="dark"] .privacy { color: #a5beb2; }
+:root[data-theme="dark"] nav button { color: #b7cec2; }
+:root[data-theme="dark"] nav .active {
+  color: #c8f0d9;
+  background: #244b3c;
+}
+:root[data-theme="dark"] .library { border-top-color: #344a40; }
+:root[data-theme="dark"] #drop { border-color: #527866; }
+:root[data-theme="dark"] #drop.drag { background: #203c30; }
+:root[data-theme="dark"] .source {
+  color: #a9e2c7;
+  background: #203b30;
+  border-color: #355b48;
+}
+:root[data-theme="dark"] #status:not(:empty) {
+  color: #f7dfad;
+  background: #49391e;
+}
+:root[data-theme="dark"] label:has(input:checked) { background: #254333; }
+:root[data-theme="dark"] label:has(input[type="radio"]) { border-color: #40594b; }
+:root[data-theme="dark"] #inspect,
+:root[data-theme="dark"] .flash .deckControls #next,
+:root[data-theme="dark"] .flash #back {
+  color: #c8f0d9;
+  background: #244638;
+}
+:root[data-theme="dark"] .flash #back strong,
+:root[data-theme="dark"] .big,
+:root[data-theme="dark"] .attempt { color: #a9e2c7; }
+:root[data-theme="dark"] .track { background: #263d33; }
+:root[data-theme="dark"] .track div {
+  background: linear-gradient(#54b895, #24775c);
+}
+:root[data-theme="dark"] .deckHeader span { color: #a5beb2; }
+:root[data-theme="dark"] .study-tools button:first-child {
+  background: #17684f;
+  color: white;
+}
+:root[data-theme="dark"] .primary {
+  color: #fff;
+  background: #17684f;
+}
+:root[data-theme="dark"] .primary:hover { background: #208364; }
+:root[data-theme="dark"] button:hover {
+  background-color: #294337;
+  border-color: #668c76;
+}
+:root[data-theme="dark"] #activity .deckControls {
+  background: #101b18;
+}
+:root[data-theme="dark"] progress { accent-color: #65c39c; }
+:root[data-theme="dark"] dialog::backdrop { background: #000b; }
+:root[data-theme="dark"] #themeToggle {
+  color: #f5d98b;
+  background: #26372f;
+  border-color: #496354;
+}
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
